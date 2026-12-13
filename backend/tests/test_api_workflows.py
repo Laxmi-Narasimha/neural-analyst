@@ -220,6 +220,14 @@ async def test_qa_auth_register_login_me_logout(qa_env):
     me = await client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200, me.text
     assert me.json().get("email") == "qa-matrix@example.com"
+    assert me.json().get("full_name") == "QA Matrix"
+
+    wrong = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "qa-matrix@example.com", "password": "not-the-password"},
+    )
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"] == "Invalid credentials"
 
     logout = await client.post("/api/v1/auth/logout", headers=headers)
     assert logout.status_code == 200, logout.text

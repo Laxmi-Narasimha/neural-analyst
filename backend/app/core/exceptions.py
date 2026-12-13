@@ -141,9 +141,6 @@ class BaseApplicationException(Exception):
             "cause": str(self.cause) if self.cause else None,
         }
 
-    def __str__(self) -> str:
-        return f"[{self.error_code.value}] {self.message}"
-
     def __repr__(self) -> str:
         return (
             f"{self.__class__.__name__}("

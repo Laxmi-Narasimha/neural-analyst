@@ -72,6 +72,7 @@ class UserResponse(BaseModel):
 
     user_id: str
     email: str
+    full_name: Optional[str] = None
     role: str
     permissions: list[str]
 
@@ -301,11 +302,17 @@ async def logout(
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_current_user_info(user: AuthUser = Depends(get_current_user)):
+async def get_current_user_info(
+    user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
     """Get current user information."""
+    from app.models import User
+
     return UserResponse(
         user_id=str(user.user_id),
         email=user.email,
+        full_name=await db.scalar(select(User.full_name).where(User.id == user.user_id)),
         role=user.role.value,
         permissions=[p.value for p in user.permissions],
     )
