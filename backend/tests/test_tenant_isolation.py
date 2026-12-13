@@ -45,12 +45,10 @@ def registry_root(tmp_path, monkeypatch):
 def _model():
     from sklearn.dummy import DummyClassifier
 
-    return DummyClassifier(strategy="most_frequent").fit(pd.DataFrame({"x": [1, 2, 3]}), ["a", "b", "b"])
+    return DummyClassifier(strategy="most_frequent").fit(
+        pd.DataFrame({"x": [1, 2, 3]}), ["a", "b", "b"]
+    )
 
-
-# ---------------------------------------------------------------------------
-# Registry: one folder per owner
-# ---------------------------------------------------------------------------
 
 def test_one_owners_models_do_not_exist_for_another(registry_root):
     get_model_registry(A).register_model("churn", _model(), tags={"dataset_id": str(uuid4())})
@@ -70,10 +68,16 @@ def test_model_names_from_column_headers_cannot_escape_the_registry(registry_roo
     reg = get_model_registry(A)
     for hostile in ["../../escape", "..\\..\\escape", "CON", "a/b", "ünïcode name", "x" * 150]:
         version = reg.register_model(hostile, _model())
-        assert (reg.storage_path / version.model_path).resolve().is_relative_to(reg.storage_path.resolve())
+        assert (
+            (reg.storage_path / version.model_path)
+            .resolve()
+            .is_relative_to(reg.storage_path.resolve())
+        )
         assert reg.load_model(hostile).predict(pd.DataFrame({"x": [1]}))[0] == "b"
     assert not (registry_root.parent / "escape").exists()
-    assert model_dir_name("../../escape") != model_dir_name("__escape")  # no two names share a folder
+    assert model_dir_name("../../escape") != model_dir_name(
+        "__escape"
+    )  # no two names share a folder
     with pytest.raises(ValidationException):
         reg.register_model("bad\x00name", _model())
 
@@ -144,29 +148,38 @@ def test_deleting_a_dataset_deletes_the_models_trained_on_it(registry_root):
 
 def test_version_comparison_recommends_on_cross_validated_score_only(registry_root):
     reg = get_model_registry(A)
-    reg.register_model("m", _model(), metrics={"cv_neg_root_mean_squared_error": -12.0, "rmse": 12.0, "r2": 0.5})
-    reg.register_model("m", _model(), metrics={"cv_neg_root_mean_squared_error": -9.0, "rmse": 9.0, "r2": 0.7})
+    reg.register_model(
+        "m", _model(), metrics={"cv_neg_root_mean_squared_error": -12.0, "rmse": 12.0, "r2": 0.5}
+    )
+    reg.register_model(
+        "m", _model(), metrics={"cv_neg_root_mean_squared_error": -9.0, "rmse": 9.0, "r2": 0.7}
+    )
     out = reg.compare_versions("m", 1, 2)
-    assert out["recommendation"] == "v2" and out["recommendation_basis"] == "cv_neg_root_mean_squared_error"
+    assert (
+        out["recommendation"] == "v2"
+        and out["recommendation_basis"] == "cv_neg_root_mean_squared_error"
+    )
     reg.register_model("n", _model(), metrics={"rmse": 9.0})
     reg.register_model("n", _model(), metrics={"rmse": 12.0})
     assert reg.compare_versions("n", 1, 2)["recommendation"] is None
 
 
-# ---------------------------------------------------------------------------
-# Dataset SQL: the query cannot reach any file but its own dataset
-# ---------------------------------------------------------------------------
-
 def test_dataset_sql_cannot_read_other_files_even_past_the_text_check(tmp_path, monkeypatch):
     from app.services import dataset_sql
 
-    monkeypatch.setattr(dataset_sql, "_cache_dir", lambda: (tmp_path / "cache").mkdir(exist_ok=True) or tmp_path / "cache")
+    monkeypatch.setattr(
+        dataset_sql,
+        "_cache_dir",
+        lambda: (tmp_path / "cache").mkdir(exist_ok=True) or tmp_path / "cache",
+    )
     data = tmp_path / "mine.csv"
     data.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
     secret = tmp_path / "someone_else.csv"
     secret.write_text("password\nhunter2\n", encoding="utf-8")
 
-    df, _ = dataset_sql.run_dataset_sql(file_path=str(data), file_format="csv", sql="SELECT sum(a) AS s FROM dataset")
+    df, _ = dataset_sql.run_dataset_sql(
+        file_path=str(data), file_format="csv", sql="SELECT sum(a) AS s FROM dataset"
+    )
     assert int(df["s"].iloc[0]) == 4
     # These skip sql_safety on purpose: the sandbox must hold on its own.
     for attack in [
@@ -184,11 +197,18 @@ def test_dataset_sql_cannot_read_other_files_even_past_the_text_check(tmp_path, 
 def test_text_check_blocks_known_file_functions_and_comment_tricks():
     from app.services.sql_safety import UnsafeSQLError, validate_dataset_sql
 
-    for q in ["SELECT * FROM glob('*')", "SELECT * FROM read_text('.env')", "SELECT * FROM/**/'x.csv'",
-              "SELECT * FROM read_ndjson_auto('x')", "SELECT getenv('HOME')"]:
+    for q in [
+        "SELECT * FROM glob('*')",
+        "SELECT * FROM read_text('.env')",
+        "SELECT * FROM/**/'x.csv'",
+        "SELECT * FROM read_ndjson_auto('x')",
+        "SELECT getenv('HOME')",
+    ]:
         with pytest.raises(UnsafeSQLError):
             validate_dataset_sql(q)
-    assert validate_dataset_sql("SELECT load, region FROM dataset")  # ordinary column names still work
+    assert validate_dataset_sql(
+        "SELECT load, region FROM dataset"
+    )  # ordinary column names still work
 
 
 def test_purge_removes_the_sql_copy_of_a_deleted_dataset(tmp_path, monkeypatch):
@@ -207,10 +227,6 @@ def test_purge_removes_the_sql_copy_of_a_deleted_dataset(tmp_path, monkeypatch):
     assert not list(cache.glob("*"))
 
 
-# ---------------------------------------------------------------------------
-# Connections: never the platform database, never internal hosts with sign-in on
-# ---------------------------------------------------------------------------
-
 @pytest.fixture()
 def multi_user(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "auth_mode", AuthMode.JWT)
@@ -225,12 +241,12 @@ def test_connections_cannot_reach_the_platform_or_internal_hosts(multi_user, mon
     from app.services.connection_policy import ConnectionNotAllowed, assert_connection_allowed
 
     refused = [
-        ("sqlite", "", 0, str(multi_user / "platform.db")),       # the platform's own database
-        ("sqlite", "", 0, str(multi_user / "anything.db")),       # SQLite files off by default
+        ("sqlite", "", 0, str(multi_user / "platform.db")),  # the platform's own database
+        ("sqlite", "", 0, str(multi_user / "anything.db")),  # SQLite files off by default
         ("sqlite", "", 0, "file:x.db?mode=ro"),
         ("postgresql", "127.0.0.1", 5432, "postgres"),
         ("postgresql", "localhost", 5432, "postgres"),
-        ("postgresql", "169.254.169.254", 80, "x"),              # cloud metadata
+        ("postgresql", "169.254.169.254", 80, "x"),  # cloud metadata
         ("postgresql", "10.0.0.5", 5432, "x"),
         ("mysql", "[::1]", 3306, "x"),
         ("mysql", "::ffff:127.0.0.1", 3306, "x"),
@@ -246,7 +262,9 @@ def test_connections_cannot_reach_the_platform_or_internal_hosts(multi_user, mon
     (multi_user / "allowed").mkdir()
     assert_connection_allowed("sqlite", "", 0, str(multi_user / "allowed" / "mine.db"))
     with pytest.raises(ConnectionNotAllowed):
-        assert_connection_allowed("sqlite", "", 0, str(multi_user / "allowed" / ".." / "platform.db"))
+        assert_connection_allowed(
+            "sqlite", "", 0, str(multi_user / "allowed" / ".." / "platform.db")
+        )
 
     monkeypatch.setattr(settings.connections, "allow_private_hosts", True)
     assert_connection_allowed("postgresql", "10.0.0.5", 5432, "x")  # self-hosted team network
@@ -287,7 +305,9 @@ def test_billing_rejects_replayed_webhooks_and_foreign_return_urls():
     payload, secret = b'{"id": "evt_1"}', "whsec_test"
 
     def header(ts: int) -> str:
-        sig = hmac.new(secret.encode(), f"{ts}.{payload.decode()}".encode(), hashlib.sha256).hexdigest()
+        sig = hmac.new(
+            secret.encode(), f"{ts}.{payload.decode()}".encode(), hashlib.sha256
+        ).hexdigest()
         return f"t={ts},v1={sig}"
 
     assert _verify_stripe_signature(payload, header(int(time.time())), secret)
@@ -297,10 +317,6 @@ def test_billing_rejects_replayed_webhooks_and_foreign_return_urls():
     assert not _same_site("javascript:alert(1)", "https://app.example.com")
 
 
-# ---------------------------------------------------------------------------
-# End to end: two signed-in users on one server
-# ---------------------------------------------------------------------------
-
 @pytest_asyncio.fixture()
 async def two_users(tmp_path, monkeypatch):
     from app.main import create_application
@@ -308,7 +324,9 @@ async def two_users(tmp_path, monkeypatch):
 
     (tmp_path / "uploads").mkdir()
     (tmp_path / "artifacts").mkdir()
-    monkeypatch.setattr(settings.database, "url", f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}")
+    monkeypatch.setattr(
+        settings.database, "url", f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
+    )
     monkeypatch.setattr(settings, "upload_directory", tmp_path / "uploads")
     monkeypatch.setattr(settings, "artifact_directory", tmp_path / "artifacts")
     monkeypatch.setattr(settings, "auth_mode", AuthMode.JWT)
@@ -323,7 +341,10 @@ async def two_users(tmp_path, monkeypatch):
                 users = []
                 for name in ("alice", "bob"):
                     creds = {"email": f"{name}@example.com", "password": "Str0ngPassw0rd!"}
-                    await client.post("/api/v1/auth/register", json={**creds, "role": "analyst", "full_name": name})
+                    await client.post(
+                        "/api/v1/auth/register",
+                        json={**creds, "role": "analyst", "full_name": name},
+                    )
                     login = await client.post("/api/v1/auth/login", json=creds)
                     assert login.status_code == 200, login.text
                     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -345,9 +366,12 @@ async def _upload(client, headers) -> str:
 
     rng = np.random.default_rng(0)
     frame = pd.DataFrame({"x": rng.integers(0, 100, 80), "y": rng.choice(["a", "b"], 80)})
-    up = await client.post("/api/v1/datasets/upload", headers=headers,
-                           files={"file": ("d.csv", frame.to_csv(index=False).encode(), "text/csv")},
-                           data={"name": "D"})
+    up = await client.post(
+        "/api/v1/datasets/upload",
+        headers=headers,
+        files={"file": ("d.csv", frame.to_csv(index=False).encode(), "text/csv")},
+        data={"name": "D"},
+    )
     assert up.status_code == 201, up.text
     data = up.json()["data"]
     await DatasetProcessingService().process_dataset(UUID(data["dataset_id"]), UUID(data["job_id"]))
@@ -386,10 +410,15 @@ async def test_training_on_another_users_dataset_is_refused_before_any_job(two_u
     client, [(alice, _), (bob, bob_id)] = two_users
     dataset_id = await _upload(client, alice)
     for mode in ("baseline", "automl"):
-        res = await client.post("/api/v1/ml/train", headers=bob,
-                                json={"dataset_id": dataset_id, "target_column": "y", "mode": mode})
+        res = await client.post(
+            "/api/v1/ml/train",
+            headers=bob,
+            json={"dataset_id": dataset_id, "target_column": "y", "mode": mode},
+        )
         assert res.status_code == 404, (mode, res.text)
-    res = await client.post("/api/v1/ml/automl", headers=bob, json={"dataset_id": dataset_id, "target_column": "y"})
+    res = await client.post(
+        "/api/v1/ml/automl", headers=bob, json={"dataset_id": dataset_id, "target_column": "y"}
+    )
     assert res.status_code == 404, res.text
     jobs = await client.get("/api/v1/jobs", headers=bob)
     assert "ml_training" not in jobs.text
@@ -401,9 +430,17 @@ async def test_dataset_sql_over_the_api_cannot_list_other_uploads(two_users):
     client, [(alice, _), (bob, _)] = two_users
     await _upload(client, alice)
     bob_ds = await _upload(client, bob)
-    ok = await client.post(f"/api/v1/datasets/{bob_ds}/query", headers=bob, json={"query": "select count(*) as n from dataset"})
+    ok = await client.post(
+        f"/api/v1/datasets/{bob_ds}/query",
+        headers=bob,
+        json={"query": "select count(*) as n from dataset"},
+    )
     assert ok.status_code == 200, ok.text
-    for q in ["select * from glob('uploads/*')", "select * from read_text('.env')", "select * from/**/'dev.db'"]:
+    for q in [
+        "select * from glob('uploads/*')",
+        "select * from read_text('.env')",
+        "select * from/**/'dev.db'",
+    ]:
         res = await client.post(f"/api/v1/datasets/{bob_ds}/query", headers=bob, json={"query": q})
         assert res.status_code == 400, (q, res.text)
 
@@ -412,15 +449,33 @@ async def test_dataset_sql_over_the_api_cannot_list_other_uploads(two_users):
 @pytest.mark.asyncio
 async def test_connections_api_refuses_the_platform_database(two_users, tmp_path):
     client, [(_, _), (bob, _)] = two_users
-    res = await client.post("/api/v1/connections", headers=bob, json={
-        "name": "steal", "connector_type": "sqlite", "host": "", "port": 0,
-        "database": str(tmp_path / "test.db"), "username": "", "password": "",
-    })
+    res = await client.post(
+        "/api/v1/connections",
+        headers=bob,
+        json={
+            "name": "steal",
+            "connector_type": "sqlite",
+            "host": "",
+            "port": 0,
+            "database": str(tmp_path / "test.db"),
+            "username": "",
+            "password": "",
+        },
+    )
     assert res.status_code == 400, res.text
-    res = await client.post("/api/v1/connections", headers=bob, json={
-        "name": "metadata", "connector_type": "postgresql", "host": "169.254.169.254", "port": 80,
-        "database": "x", "username": "u", "password": "p",
-    })
+    res = await client.post(
+        "/api/v1/connections",
+        headers=bob,
+        json={
+            "name": "metadata",
+            "connector_type": "postgresql",
+            "host": "169.254.169.254",
+            "port": 80,
+            "database": "x",
+            "username": "u",
+            "password": "p",
+        },
+    )
     assert res.status_code == 400, res.text
 
 
@@ -428,17 +483,23 @@ async def test_connections_api_refuses_the_platform_database(two_users, tmp_path
 @pytest.mark.asyncio
 async def test_analysts_cannot_run_platform_maintenance_or_mint_admin_keys(two_users):
     client, [(alice, _), (bob, _)] = two_users
-    gc = await client.post("/api/v1/maintenance/storage-gc", headers=bob, json={"dry_run": True, "min_age_days": 0})
+    gc = await client.post(
+        "/api/v1/maintenance/storage-gc", headers=bob, json={"dry_run": True, "min_age_days": 0}
+    )
     assert gc.status_code == 403, gc.text
     assert (await client.post("/api/v1/maintenance/cache-prune", headers=bob)).status_code == 403
 
-    admin_key = await client.post("/api/v1/auth/api-keys", headers=bob, json={"name": "k", "permissions": ["admin:*"]})
+    admin_key = await client.post(
+        "/api/v1/auth/api-keys", headers=bob, json={"name": "k", "permissions": ["admin:*"]}
+    )
     assert admin_key.status_code in {400, 403}, admin_key.text
     alice_key = await client.post("/api/v1/auth/api-keys", headers=alice, json={"name": "mine"})
     assert alice_key.status_code == 200, alice_key.text
     key_id = alice_key.json()["key_id"]
     assert (await client.delete(f"/api/v1/auth/api-keys/{key_id}", headers=bob)).status_code == 404
-    assert (await client.delete(f"/api/v1/auth/api-keys/{key_id}", headers=alice)).status_code == 200
+    assert (
+        await client.delete(f"/api/v1/auth/api-keys/{key_id}", headers=alice)
+    ).status_code == 200
 
     metrics = await client.get("/api/v1/metrics", headers=bob)
     if metrics.status_code == 200:

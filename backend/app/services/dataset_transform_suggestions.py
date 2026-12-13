@@ -4,10 +4,11 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-
 _NUMERIC_TYPES = {"integer", "float"}
 _STRING_TYPES = {"string", "text", "categorical", "email", "url", "phone", "uuid", "unknown"}
-_TIME_NAME_HINT_RE = re.compile(r"(date|time|timestamp|created|updated|_at$|^dt_|_dt$)", flags=re.IGNORECASE)
+_TIME_NAME_HINT_RE = re.compile(
+    r"(date|time|timestamp|created|updated|_at$|^dt_|_dt$)", flags=re.IGNORECASE
+)
 _ID_NAME_HINT_RE = re.compile(r"(^id$|_id$|^id_|identifier|uuid|key$)", flags=re.IGNORECASE)
 _MULTISPACE_RE = re.compile(r"\s{2,}")
 
@@ -117,9 +118,7 @@ class DatasetTransformSuggestionService:
         row_count = int(getattr(dataset, "row_count", 0) or 0)
         quality_report = getattr(dataset, "quality_report", None)
         quality_warnings = (
-            list(quality_report.get("warnings") or [])
-            if isinstance(quality_report, dict)
-            else []
+            list(quality_report.get("warnings") or []) if isinstance(quality_report, dict) else []
         )
 
         suggestions: list[dict[str, Any]] = []
@@ -176,14 +175,20 @@ class DatasetTransformSuggestionService:
 
         if numeric_missing:
             push(
-                {"op": "fill_missing", "params": {"columns": sorted(set(numeric_missing)), "strategy": "median"}},
+                {
+                    "op": "fill_missing",
+                    "params": {"columns": sorted(set(numeric_missing)), "strategy": "median"},
+                },
                 "Fill missing numeric values with median to preserve robustness against outliers.",
                 f"Impute missing values in {len(set(numeric_missing))} numeric column(s).",
             )
 
         if categorical_missing:
             push(
-                {"op": "fill_missing", "params": {"columns": sorted(set(categorical_missing)), "strategy": "mode"}},
+                {
+                    "op": "fill_missing",
+                    "params": {"columns": sorted(set(categorical_missing)), "strategy": "mode"},
+                },
                 "Fill missing categorical/text values with mode for stable grouping behavior.",
                 f"Impute missing values in {len(set(categorical_missing))} non-numeric column(s).",
             )
@@ -256,7 +261,10 @@ class DatasetTransformSuggestionService:
                 time_like_cols.append(name)
         for col in sorted(set(time_like_cols)):
             push(
-                {"op": "type_convert", "params": {"column": col, "to": "datetime", "errors": "coerce"}},
+                {
+                    "op": "type_convert",
+                    "params": {"column": col, "to": "datetime", "errors": "coerce"},
+                },
                 f"Convert '{col}' to datetime for time-based analysis.",
                 "Enable time trends, period grouping, and anomaly scans.",
             )
@@ -272,7 +280,11 @@ class DatasetTransformSuggestionService:
             if _ID_NAME_HINT_RE.search(name):
                 key_candidates.append(name)
                 continue
-            if row_count > 0 and _col_unique_count(c) >= int(row_count * 0.98) and _col_null_pct(c) <= 0.02:
+            if (
+                row_count > 0
+                and _col_unique_count(c) >= int(row_count * 0.98)
+                and _col_null_pct(c) <= 0.02
+            ):
                 key_candidates.append(name)
         duplicate_warning_present = any("duplicate" in str(w).lower() for w in quality_warnings)
         if key_candidates or duplicate_warning_present:

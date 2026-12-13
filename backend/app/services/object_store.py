@@ -117,13 +117,21 @@ class ObjectStore:
             "config": cfg,
         }
         # Allow default AWS credential chain when not explicitly configured.
-        ak = settings.object_store.s3_access_key_id.get_secret_value() if settings.object_store.s3_access_key_id else None
+        ak = (
+            settings.object_store.s3_access_key_id.get_secret_value()
+            if settings.object_store.s3_access_key_id
+            else None
+        )
         sk = (
             settings.object_store.s3_secret_access_key.get_secret_value()
             if settings.object_store.s3_secret_access_key
             else None
         )
-        st = settings.object_store.s3_session_token.get_secret_value() if settings.object_store.s3_session_token else None
+        st = (
+            settings.object_store.s3_session_token.get_secret_value()
+            if settings.object_store.s3_session_token
+            else None
+        )
         if ak and sk:
             kwargs["aws_access_key_id"] = ak
             kwargs["aws_secret_access_key"] = sk
@@ -136,7 +144,9 @@ class ObjectStore:
     def _require_s3_bucket(self) -> str:
         bucket = str(settings.object_store.s3_bucket or "").strip()
         if not bucket:
-            raise ObjectStoreError("OBJECT_STORE_S3_BUCKET (or S3_BUCKET) is required when backend=s3")
+            raise ObjectStoreError(
+                "OBJECT_STORE_S3_BUCKET (or S3_BUCKET) is required when backend=s3"
+            )
         return bucket
 
     def _prefix(self) -> str:
@@ -223,14 +233,6 @@ class ObjectStore:
 
         return out
 
-    def list_s3_uris(
-        self,
-        *,
-        prefixes: Optional[list[str]] = None,
-        max_keys: int = 200_000,
-    ) -> list[str]:
-        return [obj.uri for obj in self.list_s3_objects(prefixes=prefixes, max_keys=max_keys)]
-
     def storage_health(self) -> dict[str, object]:
         """
         Best-effort health check for configured storage backend.
@@ -250,7 +252,11 @@ class ObjectStore:
                 except Exception:
                     checks[name] = "unhealthy"
                     ok = False
-            return {"backend": "local", "status": "healthy" if ok else "unhealthy", "checks": checks}
+            return {
+                "backend": "local",
+                "status": "healthy" if ok else "unhealthy",
+                "checks": checks,
+            }
 
         bucket = self._require_s3_bucket()
         try:
@@ -356,7 +362,10 @@ class ObjectStore:
         try:
             if p.is_dir():
                 # Only allow deleting directories that are not the root itself.
-                if any(self._within_root(p, r) and p.resolve(strict=False) == r.resolve(strict=False) for r in roots):
+                if any(
+                    self._within_root(p, r) and p.resolve(strict=False) == r.resolve(strict=False)
+                    for r in roots
+                ):
                     logger.warning("Refusing to delete managed root directory", path=str(p))
                     return False
                 shutil.rmtree(p, ignore_errors=True)
@@ -365,21 +374,6 @@ class ObjectStore:
             return True
         except Exception as e:
             raise ObjectStoreError(f"failed to delete local path {p}: {e}") from e
-
-    def delete_many(self, paths: list[str]) -> dict[str, int]:
-        deleted = 0
-        skipped = 0
-        failed = 0
-        for sp in paths:
-            try:
-                ok = self.delete(sp)
-                if ok:
-                    deleted += 1
-                else:
-                    skipped += 1
-            except Exception:
-                failed += 1
-        return {"deleted": int(deleted), "skipped": int(skipped), "failed": int(failed)}
 
     def prune_cache(self) -> dict[str, int]:
         """
@@ -564,7 +558,9 @@ class ObjectStore:
             # boto3 requires ExtraArgs omitted when empty.
             self._s3_client().upload_fileobj(src, bucket, full_key)
         except Exception as e:
-            logger.error("Upload to S3 failed", context=context, bucket=bucket, key=full_key, error=str(e))
+            logger.error(
+                "Upload to S3 failed", context=context, bucket=bucket, key=full_key, error=str(e)
+            )
             raise ObjectStoreError("upload failed") from e
 
         return build_s3_uri(bucket=bucket, key=full_key)
@@ -607,7 +603,9 @@ class ObjectStore:
 
         return build_s3_uri(bucket=bucket, key=full_key)
 
-    def put_artifact_bytes(self, *, rel_key: str, data: bytes, content_type: Optional[str] = None) -> str:
+    def put_artifact_bytes(
+        self, *, rel_key: str, data: bytes, content_type: Optional[str] = None
+    ) -> str:
         """
         Persist a small artifact blob (json/markdown) and return its storage_path string.
 
@@ -716,12 +714,16 @@ class ObjectStore:
 
         params: dict[str, str] = {"Bucket": loc.bucket, "Key": loc.key}
         if filename:
-            params["ResponseContentDisposition"] = f'attachment; filename="{_safe_basename(filename)}"'
+            params["ResponseContentDisposition"] = (
+                f'attachment; filename="{_safe_basename(filename)}"'
+            )
         if content_type:
             params["ResponseContentType"] = str(content_type)
 
         try:
-            return self._s3_client().generate_presigned_url("get_object", Params=params, ExpiresIn=exp)
+            return self._s3_client().generate_presigned_url(
+                "get_object", Params=params, ExpiresIn=exp
+            )
         except Exception as e:
             raise ObjectStoreError(f"failed to presign url: {e}") from e
 

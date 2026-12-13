@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.compute.artifacts import ArtifactRef, ArtifactStore, TableStorageFormat, ArtifactType as ComputeArtifactType
+from app.compute.artifacts import ArtifactRef, ArtifactStore, TableStorageFormat
+from app.compute.artifacts import ArtifactType as ComputeArtifactType
 from app.compute.operators.base import OperatorContext
 from app.compute.registry import OperatorRegistry, default_registry
 from app.core.config import settings
@@ -20,7 +21,7 @@ from app.core.serialization import to_jsonable
 from app.models import Artifact as ArtifactModel
 from app.services.artifact_index import ArtifactIndexService
 from app.services.dataset_loader import DatasetLoaderService, LoadedDataset
-from app.services.object_store import get_object_store, ObjectStoreBackend
+from app.services.object_store import ObjectStoreBackend, get_object_store
 from app.utils.hashing import hash_json
 
 logger = get_logger(__name__)
@@ -102,7 +103,7 @@ class ComputeExecutor:
             ArtifactModel.dataset_version == dataset_version,
             ArtifactModel.operator_name == operator_name,
             ArtifactModel.operator_params_hash == operator_params_hash,
-            ArtifactModel.is_deleted == False,  # noqa: E712
+            ArtifactModel.is_deleted.is_(False),  # noqa: E712
         )
         rows = (await self._session.execute(q)).scalars().all()
         if not rows:
@@ -159,7 +160,9 @@ class ComputeExecutor:
     ) -> ExecutionResult:
         context = LogContext(component="ComputeExecutor", operation="run_operator")
         params = params or {}
-        stored_params = self._params_with_runtime_meta(params, max_rows=max_rows, sample_rows=sample_rows)
+        stored_params = self._params_with_runtime_meta(
+            params, max_rows=max_rows, sample_rows=sample_rows
+        )
         if loaded and loaded.disk_scan:
             stored_params["_na_meta"]["execution"] = "batched_v1"
         if loaded and loaded.schema_info.get("worksheets"):
@@ -175,8 +178,14 @@ class ComputeExecutor:
             else:
                 try:
                     loader = DatasetLoaderService(self._session)
-                    ds = await loader.get_dataset_record(dataset_id, owner_id=owner_id, require_ready=True)
-                    pr = ds.profile_report if isinstance(getattr(ds, "profile_report", None), dict) else {}
+                    ds = await loader.get_dataset_record(
+                        dataset_id, owner_id=owner_id, require_ready=True
+                    )
+                    pr = (
+                        ds.profile_report
+                        if isinstance(getattr(ds, "profile_report", None), dict)
+                        else {}
+                    )
                     vh = pr.get("file_hash") if isinstance(pr, dict) else None
                     if isinstance(vh, str) and vh.strip():
                         ds_version = vh.strip()
@@ -206,7 +215,9 @@ class ComputeExecutor:
                         dataset_id=str(dataset_id),
                         artifacts=len(artifacts),
                     )
-                    return ExecutionResult(operator_name=operator_name, artifacts=artifacts, summary=summary)
+                    return ExecutionResult(
+                        operator_name=operator_name, artifacts=artifacts, summary=summary
+                    )
 
         if loaded is None:
             loader = DatasetLoaderService(self._session)
@@ -328,7 +339,9 @@ class ComputeExecutor:
             artifacts=len(artifacts),
         )
 
-        return ExecutionResult(operator_name=operator_name, artifacts=artifacts, summary=result.summary)
+        return ExecutionResult(
+            operator_name=operator_name, artifacts=artifacts, summary=result.summary
+        )
 
     async def run_plan(
         self,

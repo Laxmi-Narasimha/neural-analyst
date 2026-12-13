@@ -25,5 +25,7 @@ def test_infer_target_candidates_flags_identifier_and_leakage():
     by_col = {c.column: c for c in candidates}
     assert len(by_col) >= 2
 
-    leak_types = {w.warning_type for w in by_col["churn"].leakage_warnings if w.column == "churn_copy"}
+    leak_types = {
+        w.warning_type for w in by_col["churn"].leakage_warnings if w.column == "churn_copy"
+    }
     assert "exact_copy" in leak_types

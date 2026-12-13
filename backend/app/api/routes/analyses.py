@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Analysis API Routes
-# Analysis jobs are persisted and executed via safe compute operators + artifacts.
+"""Saved analyses: create, run, inspect and export."""
 
 from __future__ import annotations
 
@@ -16,31 +15,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_permission
 from app.api.schemas import (
-    APIResponse,
-    AnalysisCreate,
     AnalysisActionFeedItem,
     AnalysisActionKind,
     AnalysisActionRunRequest,
+    AnalysisCreate,
     AnalysisDetailResponse,
     AnalysisResponse,
     AnalysisStatus,
     AnalysisType,
+    APIResponse,
     PaginatedResponse,
     PaginationMeta,
 )
+from app.compute.artifacts import ArtifactStore
 from app.core.exceptions import BaseApplicationException, DataNotFoundException
 from app.core.logging import get_logger
 from app.models import (
     Analysis as AnalysisModel,
+)
+from app.models import (
     AnalysisStatus as ModelAnalysisStatus,
+)
+from app.models import (
     AnalysisType as ModelAnalysisType,
 )
-from app.compute.artifacts import ArtifactStore
+from app.services.analysis_report import build_report_from_analysis, export_report
+from app.services.artifact_index import ArtifactIndexService
 from app.services.auth_service import AuthUser, Permission
 from app.services.database import db_manager, get_db_session
 from app.services.dataset_loader import DatasetLoaderService
-from app.services.artifact_index import ArtifactIndexService
-from app.services.analysis_report import build_report_from_analysis, export_report
 from app.services.report_generator import ReportFormat
 
 logger = get_logger(__name__)
@@ -61,7 +64,9 @@ def _artifact_ref_to_dict(a: Any) -> dict[str, Any]:
         "name": getattr(a, "name", None),
         "created_at": getattr(a, "created_at", None),
         "preview": getattr(a, "preview", None),
-        "dataset_id": str(getattr(a, "dataset_id", None)) if getattr(a, "dataset_id", None) else None,
+        "dataset_id": str(getattr(a, "dataset_id", None))
+        if getattr(a, "dataset_id", None)
+        else None,
         "dataset_version": getattr(a, "dataset_version", None),
         "operator_name": getattr(a, "operator_name", None),
         "operator_params": getattr(a, "operator_params", None) or {},
@@ -97,34 +102,6 @@ def _analysis_to_response(a: AnalysisModel) -> AnalysisResponse:
         duration_seconds=a.duration_seconds,
         created_at=a.created_at,
     )
-
-
-def _collect_step_artifacts(steps: Any) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    if not isinstance(steps, list):
-        return out
-    for s in steps:
-        if not isinstance(s, dict):
-            continue
-        arts = s.get("artifacts")
-        if not isinstance(arts, list):
-            continue
-        for a in arts:
-            if not isinstance(a, dict):
-                continue
-            aid = a.get("artifact_id")
-            if not aid:
-                continue
-            out.append(
-                {
-                    "artifact_id": str(aid),
-                    "artifact_type": a.get("artifact_type"),
-                    "name": a.get("name"),
-                    "operator_name": a.get("operator_name") or s.get("operator"),
-                }
-            )
-    # Keep responses bounded.
-    return out[:50]
 
 
 def _action_defaults(action_id: str) -> tuple[str, str, list[dict[str, Any]]]:
@@ -165,7 +142,14 @@ def _action_defaults(action_id: str) -> tuple[str, str, list[dict[str, Any]]]:
             "Recompute correlation/association summaries (bounded).",
             [
                 {"operator": "correlation_matrix", "params": {"max_columns": 25}},
-                {"operator": "association_scan", "params": {"max_categorical_columns": 20, "max_numeric_columns": 20, "max_pairs": 200}},
+                {
+                    "operator": "association_scan",
+                    "params": {
+                        "max_categorical_columns": 20,
+                        "max_numeric_columns": 20,
+                        "max_pairs": 200,
+                    },
+                },
             ],
         )
     if aid == "relationship_explain":
@@ -190,7 +174,7 @@ class AnalysisRepository:
     async def get_by_id(self, analysis_id: UUID, *, owner_id: UUID) -> AnalysisModel | None:
         q = select(AnalysisModel).where(
             AnalysisModel.id == analysis_id,
-            AnalysisModel.is_deleted == False,  # noqa: E712
+            AnalysisModel.is_deleted.is_(False),  # noqa: E712
             AnalysisModel.owner_id == owner_id,
         )
         result = await self._session.execute(q)
@@ -207,7 +191,7 @@ class AnalysisRepository:
     ) -> tuple[list[AnalysisModel], int]:
         q = select(AnalysisModel).where(
             AnalysisModel.owner_id == owner_id,
-            AnalysisModel.is_deleted == False,  # noqa: E712
+            AnalysisModel.is_deleted.is_(False),  # noqa: E712
         )
 
         if dataset_id is not None:
@@ -294,7 +278,9 @@ async def create_analysis(
 
         # Validate dataset ownership early.
         loader = DatasetLoaderService(db)
-        await loader.get_dataset_record(request.dataset_id, owner_id=user.user_id, require_ready=False)
+        await loader.get_dataset_record(
+            request.dataset_id, owner_id=user.user_id, require_ready=False
+        )
 
         if request.analysis_type != AnalysisType.EDA:
             raise HTTPException(status_code=400, detail="Only EDA analyses are implemented yet.")
@@ -340,7 +326,9 @@ async def create_analysis(
         analysis.updated_by = user.user_id
         await repo.update(analysis)
 
-        enqueue_compute_plan(background_tasks=background_tasks, analysis_id=analysis.id, job_id=job.id)
+        enqueue_compute_plan(
+            background_tasks=background_tasks, analysis_id=analysis.id, job_id=job.id
+        )
 
         await sub.record_usage(
             user.user_id,
@@ -348,7 +336,9 @@ async def create_analysis(
             operators=operators or ["dataset_overview"],
         )
 
-        return APIResponse.success(data=_analysis_to_response(analysis), message="Analysis created and queued")
+        return APIResponse.success(
+            data=_analysis_to_response(analysis), message="Analysis created and queued"
+        )
     except BaseApplicationException as e:
         raise HTTPException(status_code=e.http_status_code, detail=e.message)
 
@@ -443,7 +433,10 @@ async def stream_analysis_events(
                     repo = AnalysisRepository(session)
                     analysis = await repo.get_by_id(analysis_id, owner_id=user.user_id)
                     if analysis is None:
-                        yield _sse("error", {"message": "Analysis not found", "analysis_id": str(analysis_id)})
+                        yield _sse(
+                            "error",
+                            {"message": "Analysis not found", "analysis_id": str(analysis_id)},
+                        )
                         return
 
                     results = analysis.results or {}
@@ -472,7 +465,9 @@ async def stream_analysis_events(
 
                     run_meta = results.get("run_meta") if isinstance(results, dict) else None
                     takeaways = results.get("takeaways") if isinstance(results, dict) else None
-                    suggested_prompts = results.get("suggested_prompts") if isinstance(results, dict) else None
+                    suggested_prompts = (
+                        results.get("suggested_prompts") if isinstance(results, dict) else None
+                    )
 
                     # Emit meta updates when something changes (or first iteration).
                     if (
@@ -507,7 +502,9 @@ async def stream_analysis_events(
                         )
 
                     if status_val in {"completed", "failed", "cancelled"}:
-                        yield _sse("analysis_done", {"analysis_id": str(analysis.id), "status": status_val})
+                        yield _sse(
+                            "analysis_done", {"analysis_id": str(analysis.id), "status": status_val}
+                        )
                         return
 
                 # Keep-alive ping every ~15s to keep proxies from closing idle connections.
@@ -621,8 +618,16 @@ async def list_analysis_actions(
                     created_at=it.get("created_at") or datetime.utcnow(),
                     analysis_id=UUID(str(it.get("analysis_id"))),
                     status=_schema_analysis_status(it.get("status") or "queued"),
-                    status_message=(str(it.get("status_message")) if it.get("status_message") is not None else None),
-                    error_message=(str(it.get("error_message")) if it.get("error_message") is not None else None),
+                    status_message=(
+                        str(it.get("status_message"))
+                        if it.get("status_message") is not None
+                        else None
+                    ),
+                    error_message=(
+                        str(it.get("error_message"))
+                        if it.get("error_message") is not None
+                        else None
+                    ),
                     takeaways=it.get("takeaways") if isinstance(it.get("takeaways"), list) else [],
                     artifacts=it.get("artifacts") if isinstance(it.get("artifacts"), list) else [],
                 )
@@ -652,7 +657,9 @@ async def run_analysis_action(
         raise DataNotFoundException("Analysis", analysis_id)
 
     if parent.status not in {ModelAnalysisStatus.COMPLETED}:
-        raise HTTPException(status_code=400, detail="Actions can be run only after the parent analysis completes")
+        raise HTTPException(
+            status_code=400, detail="Actions can be run only after the parent analysis completes"
+        )
 
     action_id = str(request.action_id or "").strip().lower()
     params = request.params if isinstance(request.params, dict) else {}
@@ -693,7 +700,19 @@ async def run_analysis_action(
     for idx, step in enumerate(plan):
         op = str(step.get("operator") or "").strip()
         base_params = step.get("params") if isinstance(step.get("params"), dict) else {}
-        if idx == 0 and op in {"missingness_patterns", "outlier_explain", "segment_deep_dive", "resample_aggregate", "relationship_explain", "time_anomaly_scan"} and params:
+        if (
+            idx == 0
+            and op
+            in {
+                "missingness_patterns",
+                "outlier_explain",
+                "segment_deep_dive",
+                "resample_aggregate",
+                "relationship_explain",
+                "time_anomaly_scan",
+            }
+            and params
+        ):
             merged = dict(base_params)
             merged.update(params)
             merged_plan.append({"operator": op, "params": merged})
@@ -859,13 +878,14 @@ async def cancel_analysis(
         job_uuid = None
 
     if job_uuid is not None:
-        from app.models import Job as JobModel, JobStatus as ModelJobStatus
+        from app.models import Job as JobModel
+        from app.models import JobStatus as ModelJobStatus
 
         res = await db.execute(
             select(JobModel).where(
                 JobModel.id == job_uuid,
                 JobModel.owner_id == user.user_id,
-                JobModel.is_deleted == False,  # noqa: E712
+                JobModel.is_deleted.is_(False),  # noqa: E712
             )
         )
         job = res.scalars().first()

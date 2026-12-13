@@ -32,8 +32,12 @@ RESULTS = Path(__file__).parent / "results"
 async def run(models: list[str], only: list[str] | None, repeat: int) -> dict:
     os.environ["LLM_PLANNER"] = "on"
     cases = [c for c in build_cases(date.today()) if not only or c.id in only]
-    report: dict = {"started": datetime.now().isoformat(timespec="seconds"), "today": date.today().isoformat(),
-                    "models": {}, "cases": len(cases)}
+    report: dict = {
+        "started": datetime.now().isoformat(timespec="seconds"),
+        "today": date.today().isoformat(),
+        "models": {},
+        "cases": len(cases),
+    }
     from app.services.llm_service import LLMService
 
     async with api_client() as (client, headers):
@@ -54,15 +58,26 @@ async def run(models: list[str], only: list[str] | None, repeat: int) -> dict:
                         resp = await ask(client, headers, ids[case.dataset], msg, conv)
                         conv = resp.get("conversation_id") or conv
                     s = score(case, resp)
-                    rows.append({
-                        "id": case.id, "rep": rep, "tags": list(case.tags), "kind": case.kind,
-                        "question": case.messages[-1], "passed": s.passed, "strict": s.strict,
-                        "route": s.route, "operators": s.operators, "reason": s.reason,
-                        "seconds": round(time.perf_counter() - t0, 2),
-                        "content": (resp.get("content") or "")[:1500],
-                    })
+                    rows.append(
+                        {
+                            "id": case.id,
+                            "rep": rep,
+                            "tags": list(case.tags),
+                            "kind": case.kind,
+                            "question": case.messages[-1],
+                            "passed": s.passed,
+                            "strict": s.strict,
+                            "route": s.route,
+                            "operators": s.operators,
+                            "reason": s.reason,
+                            "seconds": round(time.perf_counter() - t0, 2),
+                            "content": (resp.get("content") or "")[:1500],
+                        }
+                    )
                     mark = "PASS" if s.passed else "FAIL"
-                    print(f"[{model}] {mark} {case.id:32s} {s.route:4s} {s.reason[:90]}", flush=True)
+                    print(
+                        f"[{model}] {mark} {case.id:32s} {s.route:4s} {s.reason[:90]}", flush=True
+                    )
             n = len(rows)
             report["models"][model] = {
                 "pass_rate": round(sum(r["passed"] for r in rows) / n, 3),
@@ -78,12 +93,21 @@ async def run(models: list[str], only: list[str] | None, repeat: int) -> dict:
 def write_report(report: dict) -> Path:
     out = RESULTS / datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    lines = [f"# Talk to Your Data eval - {report['started']}", "",
-             f"{report['cases']} cases, today = {report['today']}", "",
-             "| model | pass | strict | LLM-routed | tokens | median s |", "|---|---|---|---|---|---|"]
+    (out / "report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    lines = [
+        f"# Talk to Your Data eval - {report['started']}",
+        "",
+        f"{report['cases']} cases, today = {report['today']}",
+        "",
+        "| model | pass | strict | LLM-routed | tokens | median s |",
+        "|---|---|---|---|---|---|",
+    ]
     for m, r in report["models"].items():
-        lines.append(f"| {m} | {r['pass_rate']:.0%} | {r['strict_rate']:.0%} | {r['llm_routed']} | {r['tokens']:,} | {r['median_seconds']} |")
+        lines.append(
+            f"| {m} | {r['pass_rate']:.0%} | {r['strict_rate']:.0%} | {r['llm_routed']} | {r['tokens']:,} | {r['median_seconds']} |"
+        )
     for m, r in report["models"].items():
         by_tag: dict = defaultdict(lambda: [0, 0])
         for row in r["rows"]:
@@ -91,8 +115,15 @@ def write_report(report: dict) -> Path:
                 by_tag[t][0] += row["passed"]
                 by_tag[t][1] += 1
         lines += ["", f"## {m}", "", "Failures:", ""]
-        lines += [f"- `{row['id']}` ({row['route']}): {row['reason']}" for row in r["rows"] if not row["passed"]] or ["- none"]
-        lines += ["", "By tag: " + ", ".join(f"{t} {p}/{n}" for t, (p, n) in sorted(by_tag.items()))]
+        lines += [
+            f"- `{row['id']}` ({row['route']}): {row['reason']}"
+            for row in r["rows"]
+            if not row["passed"]
+        ] or ["- none"]
+        lines += [
+            "",
+            "By tag: " + ", ".join(f"{t} {p}/{n}" for t, (p, n) in sorted(by_tag.items())),
+        ]
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
 
@@ -100,7 +131,9 @@ def write_report(report: dict) -> Path:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=[os.getenv("LLM_PLANNER_MODEL") or "gpt-5.4-mini"])
+    ap.add_argument(
+        "--models", nargs="+", default=[os.getenv("LLM_PLANNER_MODEL") or "gpt-5.4-mini"]
+    )
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--repeat", type=int, default=1)
     args = ap.parse_args()

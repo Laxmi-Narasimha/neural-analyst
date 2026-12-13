@@ -27,7 +27,9 @@ def _get_step_artifacts(step: dict[str, Any]) -> list[dict[str, Any]]:
     return arts if isinstance(arts, list) else []
 
 
-def _first_table_preview(step: dict[str, Any]) -> tuple[Optional[list[dict[str, Any]]], Optional[str]]:
+def _first_table_preview(
+    step: dict[str, Any],
+) -> tuple[Optional[list[dict[str, Any]]], Optional[str]]:
     for a in _get_step_artifacts(step):
         if str(a.get("artifact_type") or "").lower() != "table":
             continue
@@ -101,7 +103,7 @@ def extract_eda_insights(
             top.sort(key=lambda x: x[1], reverse=True)
             top = top[:3]
             if top:
-                detail = ", ".join([f"{c} ({p*100:.1f}%)" for c, p in top])
+                detail = ", ".join([f"{c} ({p * 100:.1f}%)" for c, p in top])
                 score = float(top[0][1])
                 insights.append(
                     Insight(
@@ -119,7 +121,9 @@ def extract_eda_insights(
     uniq = by_op.get("uniqueness_scan")
     if uniq:
         summary = uniq.get("summary") if isinstance(uniq.get("summary"), dict) else {}
-        key_candidates = summary.get("key_candidates") if isinstance(summary.get("key_candidates"), list) else []
+        key_candidates = (
+            summary.get("key_candidates") if isinstance(summary.get("key_candidates"), list) else []
+        )
         keys = [str(k) for k in key_candidates if k]
         if keys:
             insights.append(
@@ -132,7 +136,9 @@ def extract_eda_insights(
                     evidence={"key_candidates": keys[:10]},
                 )
             )
-            prompts.append(f"Check duplicates and uniqueness for key candidates: {', '.join(keys[:3])}")
+            prompts.append(
+                f"Check duplicates and uniqueness for key candidates: {', '.join(keys[:3])}"
+            )
 
     # Strong correlations
     corr = by_op.get("correlation_matrix")
@@ -188,7 +194,11 @@ def extract_eda_insights(
                         title="Notable associations",
                         detail=detail,
                         artifact_ids=[aid] if aid else [],
-                        evidence={"pairs": [{"a": a, "b": b, "type": t, "score": v} for a, b, t, v in pairs]},
+                        evidence={
+                            "pairs": [
+                                {"a": a, "b": b, "type": t, "score": v} for a, b, t, v in pairs
+                            ]
+                        },
                     )
                 )
                 prompts.append("Show the strongest categorical associations")
@@ -207,7 +217,7 @@ def extract_eda_insights(
             cols.sort(key=lambda x: x[1], reverse=True)
             cols = cols[:3]
             if cols and cols[0][1] > 0:
-                detail = ", ".join([f"{c} ({p*100:.1f}%)" for c, p in cols])
+                detail = ", ".join([f"{c} ({p * 100:.1f}%)" for c, p in cols])
                 score = min(1.0, max(0.0, float(cols[0][1]) * 2.0))
                 insights.append(
                     Insight(
@@ -242,7 +252,7 @@ def extract_eda_insights(
                         kind="dominant_category",
                         score=min(1.0, best[2]),
                         title="Highly imbalanced categorical feature",
-                        detail=f"{col} is dominated by '{val}' (~{pct*100:.1f}% of rows in sample)",
+                        detail=f"{col} is dominated by '{val}' (~{pct * 100:.1f}% of rows in sample)",
                         artifact_ids=[aid] if aid else [],
                         evidence={"column": col, "value": val, "pct": pct},
                     )
@@ -256,7 +266,8 @@ def extract_eda_insights(
         value_col = _safe_str(res["summary"].get("value_column"))
         if time_col:
             prompts.append(
-                f"Show trend over time using {time_col}" + (f" for {value_col}" if value_col else "")
+                f"Show trend over time using {time_col}"
+                + (f" for {value_col}" if value_col else "")
             )
             actions.append(
                 {
@@ -264,7 +275,10 @@ def extract_eda_insights(
                     "kind": "analysis",
                     "title": f"Deep dive time trend ({time_col})",
                     "detail": "Resample and aggregate with bounded output (auto time column).",
-                    "params": {"time_column": time_col, **({"value_column": value_col} if value_col else {})},
+                    "params": {
+                        "time_column": time_col,
+                        **({"value_column": value_col} if value_col else {}),
+                    },
                 }
             )
 
@@ -422,7 +436,10 @@ def extract_eda_insights(
                 "kind": "analysis",
                 "title": f"Scan anomalies & change points ({time_col})",
                 "detail": "Detect spikes/drops and biggest changes over time (bounded; auto metric).",
-                "params": {"time_column": time_col, **({"value_column": value_col} if value_col else {})},
+                "params": {
+                    "time_column": time_col,
+                    **({"value_column": value_col} if value_col else {}),
+                },
             }
         )
 

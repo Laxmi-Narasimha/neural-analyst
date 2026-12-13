@@ -7,7 +7,6 @@ from celery import Celery
 
 from app.core.config import settings
 
-
 celery_app = Celery(
     "ai_data_analyst",
     broker=settings.celery.broker_url,
@@ -59,14 +58,16 @@ _ML_OPTIONS = {"time_column", "split", "test_start", "balance_class_weights", "m
 
 
 def _ml_options(raw: object) -> dict:
-    return {k: v for k, v in (raw or {}).items() if k in _ML_OPTIONS} if isinstance(raw, dict) else {}
+    return (
+        {k: v for k, v in (raw or {}).items() if k in _ML_OPTIONS} if isinstance(raw, dict) else {}
+    )
 
 
 @celery_app.task(name="jobs.run_ml_training")
 def run_ml_training_task(payload: dict) -> None:
     """Run AutoML training out-of-process on a representative dataset sample."""
-    from app.services.ml_training_service import MLTrainingService
     from app.services.database import db_manager
+    from app.services.ml_training_service import MLTrainingService
 
     job_id = UUID(str(payload["job_id"]))
     owner_id = UUID(str(payload["owner_id"]))

@@ -1,24 +1,26 @@
-# AI Enterprise Data Analyst - LLM Service
-# Provider-agnostic LLM integration via LiteLLM
-# Supports 100+ providers: OpenAI, Anthropic, Google, Mistral, Ollama, etc.
+"""Language-model access through LiteLLM."""
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, AsyncGenerator, Optional
+from typing import Any, Optional
+
+from app.core.config import get_settings
+from app.core.exceptions import OpenAIException, OpenAIRateLimitException
+from app.core.logging import LogContext, get_logger
 
 # ── Lazy-loaded LLM libraries (imported on first use, not at startup) ─────
 # LiteLLM is 14.6 MB and eagerly loads 100+ provider SDKs.
 # Importing at module level blocks server startup for minutes.
-_litellm = None        # lazily loaded litellm module
-_acompletion = None    # litellm.acompletion
-_aembedding = None     # litellm.aembedding
+_litellm = None  # lazily loaded litellm module
+_acompletion = None  # litellm.acompletion
+_aembedding = None  # litellm.aembedding
 _HAS_LITELLM: bool | None = None  # None = not yet checked
 _HAS_OPENAI: bool | None = None
-_AsyncOpenAI = None    # openai.AsyncOpenAI
+_AsyncOpenAI = None  # openai.AsyncOpenAI
 
 
 def _ensure_litellm() -> bool:
@@ -29,6 +31,7 @@ def _ensure_litellm() -> bool:
     try:
         import litellm as _ll
         from litellm import acompletion, aembedding
+
         _ll.drop_params = True
         _ll.set_verbose = False
         _litellm = _ll
@@ -47,25 +50,20 @@ def _ensure_openai() -> bool:
         return _HAS_OPENAI
     try:
         from openai import AsyncOpenAI
+
         _AsyncOpenAI = AsyncOpenAI
         _HAS_OPENAI = True
     except ImportError:
         _HAS_OPENAI = False
     return _HAS_OPENAI
 
-from app.core.config import get_settings
-from app.core.exceptions import OpenAIException, OpenAIRateLimitException
-from app.core.logging import get_logger, LogContext
 
 logger = get_logger(__name__)
 
 
-# ============================================================================
-# Types and Enums
-# ============================================================================
-
 class LLMModel(str, Enum):
     """Well-known LLM models (non-exhaustive, any string works for LiteLLM)."""
+
     GPT_4O = "gpt-4o"
     GPT_4O_MINI = "gpt-4o-mini"
     GPT_4_TURBO = "gpt-4-turbo"
@@ -73,13 +71,6 @@ class LLMModel(str, Enum):
     O1 = "o1"
     O1_MINI = "o1-mini"
     O1_PREVIEW = "o1-preview"
-
-
-class EmbeddingModel(str, Enum):
-    """Available embedding models."""
-    TEXT_EMBEDDING_3_LARGE = "text-embedding-3-large"
-    TEXT_EMBEDDING_3_SMALL = "text-embedding-3-small"
-    TEXT_EMBEDDING_ADA = "text-embedding-ada-002"
 
 
 # Token costs per 1M tokens (approximate, LiteLLM handles this too)
@@ -152,29 +143,14 @@ class Message:
         return msg
 
 
-# ============================================================================
-# LLM Service Implementation
-# ============================================================================
-
 class LLMService:
     """
     Provider-agnostic LLM service via LiteLLM.
-
-    Features:
-    - Supports 100+ LLM providers (OpenAI, Anthropic, Google, Ollama, etc.)
-    - Async operations with proper error handling
-    - Automatic retry with exponential backoff
-    - Token usage and cost tracking
-    - Streaming support
-    - Function/tool calling support
-    - Embedding generation
-    - Falls back to direct OpenAI SDK if LiteLLM is not installed
     """
 
     _instance: Optional["LLMService"] = None
 
     def __new__(cls) -> "LLMService":
-        """Singleton pattern for LLM service."""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._initialized = False
@@ -216,6 +192,7 @@ class LLMService:
             self._use_litellm = True
             if self._api_key:
                 import os
+
                 os.environ.setdefault("OPENAI_API_KEY", self._api_key)
             logger.info("LLM provider loaded: LiteLLM", model=self._default_model)
         elif _ensure_openai() and self._api_key:
@@ -230,8 +207,7 @@ class LLMService:
         else:
             self._use_litellm = False
             logger.warning(
-                "LLM provider: NONE. "
-                "Set OPENAI_API_KEY or install litellm + configure LLM_MODEL."
+                "LLM provider: NONE. Set OPENAI_API_KEY or install litellm + configure LLM_MODEL."
             )
 
     @property
@@ -258,7 +234,7 @@ class LLMService:
         tool_choice: Optional[str | dict[str, Any]] = None,
         response_format: Optional[dict[str, Any]] = None,
         stop: Optional[list[str]] = None,
-        **kwargs: Any
+        **kwargs: Any,
     ) -> LLMResponse:
         """
         Generate completion with retry logic.
@@ -276,7 +252,7 @@ class LLMService:
         if not self.is_available:
             raise OpenAIException(
                 message="LLM is not configured. Set LLM_MODEL and the appropriate API key, "
-                        "or install litellm with 'pip install litellm'."
+                "or install litellm with 'pip install litellm'."
             )
 
         context = LogContext(component="LLMService", operation="complete")
@@ -338,11 +314,15 @@ class LLMService:
 
                 if is_rate_limit and attempt < self._max_retries:
                     wait = 60
-                    logger.warning(f"Rate limit hit, retrying in {wait}s", context=context, attempt=attempt + 1)
+                    logger.warning(
+                        f"Rate limit hit, retrying in {wait}s", context=context, attempt=attempt + 1
+                    )
                     await asyncio.sleep(wait)
                 elif is_timeout and attempt < self._max_retries:
-                    wait = 2 ** attempt
-                    logger.warning(f"Timeout, retrying in {wait}s", context=context, attempt=attempt + 1)
+                    wait = 2**attempt
+                    logger.warning(
+                        f"Timeout, retrying in {wait}s", context=context, attempt=attempt + 1
+                    )
                     await asyncio.sleep(wait)
                 elif is_rate_limit:
                     raise OpenAIRateLimitException(retry_after=60, cause=e)
@@ -353,8 +333,10 @@ class LLMService:
         # Should not reach here, but just in case
         raise OpenAIException(message="Max retries exceeded")
 
-    async def _litellm_complete(self, *, model: str, messages: list[dict], **kwargs: Any) -> LLMResponse:
-        """Complete via LiteLLM (supports 100+ providers)."""
+    async def _litellm_complete(
+        self, *, model: str, messages: list[dict], **kwargs: Any
+    ) -> LLMResponse:
+        """Complete via LiteLLM."""
         # Build params, removing None values
         params: dict[str, Any] = {"model": model, "messages": messages}
         for k, v in kwargs.items():
@@ -399,7 +381,9 @@ class LLMService:
 
         return result
 
-    async def _openai_complete(self, *, model: str, messages: list[dict], **kwargs: Any) -> LLMResponse:
+    async def _openai_complete(
+        self, *, model: str, messages: list[dict], **kwargs: Any
+    ) -> LLMResponse:
         """Complete via direct OpenAI SDK (fallback)."""
         params: dict[str, Any] = {"model": model, "messages": messages}
         for k in ("temperature", "max_tokens", "stop"):
@@ -452,51 +436,6 @@ class LLMService:
 
         return result
 
-    async def complete_stream(
-        self,
-        messages: list[Message],
-        model: Optional[str] = None,
-        temperature: float = 0.0,
-        max_tokens: Optional[int] = None,
-        **kwargs: Any
-    ) -> AsyncGenerator[str, None]:
-        """Generate streaming completion. Yields content chunks."""
-        model = model or self._default_model
-        max_tokens = max_tokens or self._max_tokens_default
-
-        if not self.is_available:
-            yield "LLM is not configured. Set LLM_MODEL and the appropriate API key."
-            return
-
-        try:
-            if self._use_litellm:
-                response = await _acompletion(
-                    model=model,
-                    messages=[m.to_dict() for m in messages],
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    stream=True,
-                    **kwargs,
-                )
-                async for chunk in response:
-                    if chunk.choices and chunk.choices[0].delta.content:
-                        yield chunk.choices[0].delta.content
-            elif self._client:
-                stream = await self._client.chat.completions.create(
-                    model=model,
-                    messages=[m.to_dict() for m in messages],
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    stream=True,
-                    **kwargs,
-                )
-                async for chunk in stream:
-                    if chunk.choices and chunk.choices[0].delta.content:
-                        yield chunk.choices[0].delta.content
-        except Exception as e:
-            logger.error(f"Streaming error: {e}")
-            raise OpenAIException(message=str(e), cause=e)
-
     async def embed(
         self,
         texts: list[str],
@@ -525,15 +464,6 @@ class LLMService:
             logger.error(f"Embedding error: {e}", context=context)
             raise OpenAIException(message=str(e), cause=e)
 
-    async def embed_single(self, text: str, model: Optional[str] = None) -> list[float]:
-        """Generate embedding for single text."""
-        embeddings = await self.embed([text], model)
-        return embeddings[0]
-
-    def count_tokens(self, text: str, model: Optional[str] = None) -> int:
-        """Count tokens in text (approximate)."""
-        return len(text) // 4
-
 
 # Factory function
 def get_llm_service() -> LLMService:
@@ -542,11 +472,7 @@ def get_llm_service() -> LLMService:
 
 
 # Convenience functions
-async def complete(
-    prompt: str,
-    system_prompt: Optional[str] = None,
-    **kwargs: Any
-) -> str:
+async def complete(prompt: str, system_prompt: Optional[str] = None, **kwargs: Any) -> str:
     """Simple completion helper."""
     service = get_llm_service()
     messages = []

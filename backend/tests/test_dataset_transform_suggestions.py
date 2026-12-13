@@ -31,7 +31,14 @@ def test_transform_suggestion_service_builds_basic_quality_plan():
         row_count=1000,
         quality_report={"warnings": ["Potential duplicate rows detected"]},
         columns=[
-            _col("amount", "float", null_count=120, null_percentage=0.12, unique_count=500, statistics={"has_outliers": True}),
+            _col(
+                "amount",
+                "float",
+                null_count=120,
+                null_percentage=0.12,
+                unique_count=500,
+                statistics={"has_outliers": True},
+            ),
             _col("category", "string", null_count=80, null_percentage=0.08, unique_count=8),
             _col(
                 "comment",

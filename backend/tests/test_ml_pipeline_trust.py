@@ -25,19 +25,17 @@ import pandas as pd
 import pytest
 import pytest_asyncio
 
-pytest.importorskip("sklearn")
-
-from app.ml.auto_ml_engine import AdvancedAutoMLEngine, MLTask, OptimizationStrategy
+from app.ml.auto_ml_engine import AutoMLEngine, MLTask, OptimizationStrategy
 from app.ml.model_registry import ModelRegistry, get_model_registry
+from app.ml.tabular_pipeline import ModelBundle, TabularPreprocessor
 
 OWNER = UUID("00000000-0000-0000-0000-00000000beef")
-from app.ml.tabular_pipeline import ModelBundle, TabularPreprocessor
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
-def _engine(**kw) -> AdvancedAutoMLEngine:
-    return AdvancedAutoMLEngine(optimization_strategy=OptimizationStrategy.NONE, verbose=False, **kw)
+def _engine(**kw) -> AutoMLEngine:
+    return AutoMLEngine(optimization_strategy=OptimizationStrategy.NONE, verbose=False, **kw)
 
 
 def _orders(n: int = 600, seed: int = 7) -> pd.DataFrame:
@@ -53,7 +51,9 @@ def _orders(n: int = 600, seed: int = 7) -> pd.DataFrame:
             "distance_km": distance.round(2),
             "carrier": carrier,
             "order_value": [f"₹{v:,.0f}" for v in rng.uniform(200, 20000, n)],
-            "order_date": pd.date_range("2025-01-01", periods=n, freq="10h").strftime("%Y-%m-%d %H:%M"),
+            "order_date": pd.date_range("2025-01-01", periods=n, freq="10h").strftime(
+                "%Y-%m-%d %H:%M"
+            ),
             "is_express": rng.choice([True, False], n),
             "late": np.where(late, "late", "on_time"),
         }
@@ -70,10 +70,6 @@ def registry_dir(tmp_path, monkeypatch):
     return path
 
 
-# ---------------------------------------------------------------------------
-# Evaluation honesty
-# ---------------------------------------------------------------------------
-
 def test_cross_validation_is_actually_computed_and_drives_selection():
     engine = _engine()
     results = engine.auto_train(_orders(), "late", max_models=3, optimize=False)
@@ -85,7 +81,9 @@ def test_cross_validation_is_actually_computed_and_drives_selection():
         assert r.cv_scoring == "roc_auc"
     # Best model is the one with the highest CV score, not the highest test score.
     assert results[0].cv_mean == max(r.cv_mean for r in scored)
-    assert engine.training_report["cross_validation"]["selection"].startswith("highest mean cross-validation")
+    assert engine.training_report["cross_validation"]["selection"].startswith(
+        "highest mean cross-validation"
+    )
 
 
 def test_regression_winner_is_chosen_by_cv_not_test_set():
@@ -109,12 +107,18 @@ def test_preprocessing_never_sees_held_out_rows():
     engine = _engine(test_size=0.25)
     engine.auto_train(df, "y", models=["logistic_regression"], optimize=False)
     _, pipe, result = engine.get_best_model()
-    scaler = pipe.named_steps["prep"].column_transformer_.named_transformers_["num"].named_steps["scale"]
+    scaler = (
+        pipe.named_steps["prep"].column_transformer_.named_transformers_["num"].named_steps["scale"]
+    )
     train_rows = result.n_samples_train
     assert train_rows == 150
     # The scaler's mean equals the mean of exactly the training rows, so the
     # held-out rows did not influence preprocessing.
-    impute = pipe.named_steps["prep"].column_transformer_.named_transformers_["num"].named_steps["impute"]
+    impute = (
+        pipe.named_steps["prep"]
+        .column_transformer_.named_transformers_["num"]
+        .named_steps["impute"]
+    )
     assert scaler.n_samples_seen_ == train_rows
     assert impute.statistics_.shape[0] == 1
 
@@ -133,7 +137,9 @@ def test_preprocessor_is_refit_inside_each_cv_fold():
 def test_baseline_is_reported_and_flags_models_with_no_signal():
     rng = np.random.default_rng(11)
     n = 400
-    noise = pd.DataFrame({"a": rng.normal(size=n), "b": rng.normal(size=n), "y": rng.choice([0, 1], n)})
+    noise = pd.DataFrame(
+        {"a": rng.normal(size=n), "b": rng.normal(size=n), "y": rng.choice([0, 1], n)}
+    )
     engine = _engine()
     engine.auto_train(noise, "y", max_models=2, optimize=False)
     report = engine.training_report
@@ -180,27 +186,33 @@ def test_multiclass_string_target_trains_and_decodes_labels():
     n = 450
     x = rng.normal(size=n)
     tier = np.select([x < -0.5, x > 0.5], ["bronze", "gold"], default="silver")
-    df = pd.DataFrame({"spend_score": x + rng.normal(scale=0.2, size=n), "region": rng.choice(["N", "S"], n), "tier": tier})
+    df = pd.DataFrame(
+        {
+            "spend_score": x + rng.normal(scale=0.2, size=n),
+            "region": rng.choice(["N", "S"], n),
+            "tier": tier,
+        }
+    )
     engine = _engine()
     results = engine.auto_train(df, "tier", max_models=2, optimize=False)
     assert engine._task == MLTask.MULTICLASS_CLASSIFICATION
     assert results[0].cv_mean is not None and results[0].cv_mean > 0.7
-    preds = engine.predict(pd.DataFrame({"spend_score": [-2.0, 0.0, 2.0], "region": ["N", "S", "N"]}))
+    preds = engine.predict(
+        pd.DataFrame({"spend_score": [-2.0, 0.0, 2.0], "region": ["N", "S", "N"]})
+    )
     assert preds == ["bronze", "silver", "gold"]
 
 
 def test_random_search_tuning_uses_pipeline_params():
-    engine = AdvancedAutoMLEngine(
-        optimization_strategy=OptimizationStrategy.RANDOM_SEARCH, optimization_trials=4, verbose=False
+    engine = AutoMLEngine(
+        optimization_strategy=OptimizationStrategy.RANDOM_SEARCH,
+        optimization_trials=4,
+        verbose=False,
     )
     results = engine.auto_train(_orders(300), "late", models=["logistic_regression"], optimize=True)
     assert "C" in results[0].best_params
     assert not any("Hyperparameter search failed" in w for w in results[0].warnings)
 
-
-# ---------------------------------------------------------------------------
-# Raw-row scoring and persistence
-# ---------------------------------------------------------------------------
 
 def test_preprocessor_handles_messy_and_unseen_inputs():
     df = _orders(300).drop(columns=["late"])
@@ -210,7 +222,9 @@ def test_preprocessor_handles_messy_and_unseen_inputs():
     assert roles["order_date"] == "datetime"
     assert roles["carrier"] == "categorical"
     assert "order_id" in prep.dropped_columns_
-    unseen = pd.DataFrame({"distance_km": [None], "carrier": ["NewCourier"], "order_value": ["₹1,000"]})
+    unseen = pd.DataFrame(
+        {"distance_km": [None], "carrier": ["NewCourier"], "order_value": ["₹1,000"]}
+    )
     out = prep.transform(unseen)
     assert out.shape == (1, len(prep.feature_names_out_))
     assert np.isfinite(out).all()
@@ -259,14 +273,19 @@ def test_saved_model_scores_raw_rows_in_a_separate_python_process(tmp_path):
         f"""
         import json, pandas as pd
         from app.ml.model_registry import ModelRegistry
-        bundle = ModelRegistry({str(tmp_path / 'reg')!r}).load_model("orders_late", version=1)
+        bundle = ModelRegistry({str(tmp_path / "reg")!r}).load_model("orders_late", version=1)
         rows = pd.DataFrame({{"distance_km": [1.5, 59.0], "carrier": ["DHL", "Delhivery"]}})
         print(json.dumps(bundle.predict(rows)))
         """
     )
     env = dict(os.environ, PYTHONPATH=str(BACKEND_DIR))
     out = subprocess.run(
-        [sys.executable, "-c", script], cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", script],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout.strip().splitlines()[-1]) == ["on_time", "late"]
@@ -281,7 +300,12 @@ def test_registry_recovers_versions_written_by_the_old_format(tmp_path):
     for v in (1, 2):
         (reg_dir / "legacy_model" / f"v{v}" / "model.pkl").write_bytes(pickle.dumps({"version": v}))
     (reg_dir / "registry.json").write_text(
-        json.dumps({"models": [{"model_id": "m1", "name": "legacy_model", "version_count": 2}], "experiments": []})
+        json.dumps(
+            {
+                "models": [{"model_id": "m1", "name": "legacy_model", "version_count": 2}],
+                "experiments": [],
+            }
+        )
     )
     registry = ModelRegistry(reg_dir)
     assert registry.load_model("legacy_model", version=2) == {"version": 2}
@@ -289,10 +313,6 @@ def test_registry_recovers_versions_written_by_the_old_format(tmp_path):
     v3 = registry.register_model("legacy_model", {"version": 3})
     assert v3.version == 3
 
-
-# ---------------------------------------------------------------------------
-# Chat operator and HTTP API, end to end
-# ---------------------------------------------------------------------------
 
 def test_chat_training_operator_reports_evaluation_and_registers_a_bundle(registry_dir):
     from app.compute.operators.base import OperatorContext
@@ -305,10 +325,14 @@ def test_chat_training_operator_reports_evaluation_and_registers_a_bundle(regist
         dataset_version="v-test",
         df=df,
         profile_report={"row_count": len(df), "column_count": len(df.columns)},
-        schema_info={"columns": [{"name": c, "inferred_type": str(df[c].dtype)} for c in df.columns]},
+        schema_info={
+            "columns": [{"name": c, "inferred_type": str(df[c].dtype)} for c in df.columns]
+        },
         owner_id=OWNER,
     )
-    result = MLTrainBaselineOperator().run(ctx, {"target_column": "late", "optimize": False, "max_models": 2})
+    result = MLTrainBaselineOperator().run(
+        ctx, {"target_column": "late", "optimize": False, "max_models": 2}
+    )
     s = result.summary
     assert s["split"]["strategy"] == "time_ordered" and s["split"]["time_column"] == "order_date"
     assert s["cv_mean"] is not None and s["beats_baseline"] is True
@@ -318,7 +342,9 @@ def test_chat_training_operator_reports_evaluation_and_registers_a_bundle(regist
     assert table["cv_mean"].notna().all()
     json.dumps(s)  # the summary must be JSON-safe for storage and the API
 
-    loaded = get_model_registry(OWNER).load_model(s["registered_model"], version=s["registered_version"])
+    loaded = get_model_registry(OWNER).load_model(
+        s["registered_model"], version=s["registered_version"]
+    )
     assert isinstance(loaded, ModelBundle)
     assert loaded.predict(df.drop(columns=["late"]).head(5))[0] in {"late", "on_time"}
 
@@ -352,7 +378,9 @@ async def api_env(tmp_path):
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 creds = {"email": "ml-trust@example.com", "password": "Str0ngPassw0rd!"}
-                await client.post("/api/v1/auth/register", json={**creds, "role": "analyst", "full_name": "ML"})
+                await client.post(
+                    "/api/v1/auth/register", json={**creds, "role": "analyst", "full_name": "ML"}
+                )
                 login = await client.post("/api/v1/auth/login", json=creds)
                 assert login.status_code == 200, login.text
                 yield client, {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -398,7 +426,12 @@ async def test_api_train_then_predict_with_returned_name_and_version(api_env):
     trained = await client.post(
         "/api/v1/ml/train",
         headers=headers,
-        json={"dataset_id": data["dataset_id"], "target_column": "late", "optimize": False, "max_models": 2},
+        json={
+            "dataset_id": data["dataset_id"],
+            "target_column": "late",
+            "optimize": False,
+            "max_models": 2,
+        },
     )
     assert trained.status_code == 200, trained.text
     result = trained.json()["result"]
@@ -412,8 +445,18 @@ async def test_api_train_then_predict_with_returned_name_and_version(api_env):
             "model_name": result["registered_model"],
             "model_version": result["registered_version"],
             "data": [
-                {"distance_km": 2, "carrier": "DHL", "order_value": "₹900", "order_date": "2026-02-01 09:00"},
-                {"distance_km": 59, "carrier": "Delhivery", "order_value": "₹15,000", "order_date": "2026-02-01 10:00"},
+                {
+                    "distance_km": 2,
+                    "carrier": "DHL",
+                    "order_value": "₹900",
+                    "order_date": "2026-02-01 09:00",
+                },
+                {
+                    "distance_km": 59,
+                    "carrier": "Delhivery",
+                    "order_value": "₹15,000",
+                    "order_date": "2026-02-01 10:00",
+                },
             ],
         },
     )

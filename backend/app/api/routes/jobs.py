@@ -1,25 +1,38 @@
-# AI Enterprise Data Analyst - Job API Routes
-# Persisted job status for background work (dataset processing, async compute).
+"""Status of background jobs."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
-
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_permission
-from app.api.schemas import APIResponse, JobResponse, JobStatus, JobType, PaginatedResponse, PaginationMeta
+from app.api.schemas import (
+    APIResponse,
+    JobResponse,
+    JobStatus,
+    JobType,
+    PaginatedResponse,
+    PaginationMeta,
+)
 from app.core.exceptions import DataNotFoundException
 from app.models import (
     Analysis as AnalysisModel,
+)
+from app.models import (
     AnalysisStatus as ModelAnalysisStatus,
+)
+from app.models import (
     Job as JobModel,
+)
+from app.models import (
     JobStatus as ModelJobStatus,
+)
+from app.models import (
     JobType as ModelJobType,
 )
 from app.services.auth_service import AuthUser, Permission
@@ -80,7 +93,7 @@ async def list_jobs(
 
     q = select(JobModel).where(
         JobModel.owner_id == user.user_id,
-        JobModel.is_deleted == False,  # noqa: E712
+        JobModel.is_deleted.is_(False),  # noqa: E712
     )
     if status is not None:
         q = q.where(JobModel.status == ModelJobStatus(status.value))
@@ -123,7 +136,7 @@ async def get_job(
 ):
     q = select(JobModel).where(
         JobModel.id == job_id,
-        JobModel.is_deleted == False,  # noqa: E712
+        JobModel.is_deleted.is_(False),  # noqa: E712
         JobModel.owner_id == user.user_id,
     )
     job = (await db.execute(q)).scalars().first()
@@ -145,7 +158,7 @@ async def cancel_job(
 ):
     q = select(JobModel).where(
         JobModel.id == job_id,
-        JobModel.is_deleted == False,  # noqa: E712
+        JobModel.is_deleted.is_(False),  # noqa: E712
         JobModel.owner_id == user.user_id,
     )
     job = (await db.execute(q)).scalars().first()
@@ -171,11 +184,14 @@ async def cancel_job(
             aid = UUID(str(analysis_id))
             aq = select(AnalysisModel).where(
                 AnalysisModel.id == aid,
-                AnalysisModel.is_deleted == False,  # noqa: E712
+                AnalysisModel.is_deleted.is_(False),  # noqa: E712
                 AnalysisModel.owner_id == user.user_id,
             )
             analysis = (await db.execute(aq)).scalars().first()
-            if analysis is not None and analysis.status in {ModelAnalysisStatus.QUEUED, ModelAnalysisStatus.RUNNING}:
+            if analysis is not None and analysis.status in {
+                ModelAnalysisStatus.QUEUED,
+                ModelAnalysisStatus.RUNNING,
+            }:
                 analysis.status = ModelAnalysisStatus.CANCELLED
                 analysis.completed_at = datetime.utcnow()
                 analysis.status_message = "Cancelled"

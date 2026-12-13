@@ -18,4 +18,3 @@ def test_encrypt_none_is_none():
 def test_decrypt_invalid_raises():
     with pytest.raises(ValueError):
         decrypt_secret("not-a-valid-token")
-

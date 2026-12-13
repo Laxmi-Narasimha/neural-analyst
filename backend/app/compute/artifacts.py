@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.exceptions import DataProcessingException
 from app.core.logging import LogContext, get_logger
 from app.core.serialization import to_jsonable
-from app.services.object_store import ObjectStoreBackend, get_object_store, is_s3_uri
+from app.services.object_store import ObjectStoreBackend, get_object_store
 
 logger = get_logger(__name__)
 
@@ -81,7 +81,9 @@ class ArtifactStore:
             return str(p)
         return self._obj.put_artifact_bytes(rel_key=rel_key, data=data, content_type=content_type)
 
-    def _write_file(self, *, rel_key: str, local_path: Path, content_type: Optional[str] = None) -> str:
+    def _write_file(
+        self, *, rel_key: str, local_path: Path, content_type: Optional[str] = None
+    ) -> str:
         lp = Path(local_path)
         if not lp.exists():
             raise DataProcessingException(f"Artifact temp file missing: {lp}")
@@ -109,7 +111,9 @@ class ArtifactStore:
                     pass
             return str(dst)
 
-        return self._obj.put_artifact_file(rel_key=rel_key, local_path=lp, content_type=content_type)
+        return self._obj.put_artifact_file(
+            rel_key=rel_key, local_path=lp, content_type=content_type
+        )
 
     def write_metric(
         self,
@@ -128,7 +132,9 @@ class ArtifactStore:
         safe_value = to_jsonable(value)
         safe_details = to_jsonable(details or {})
         safe_operator_params = to_jsonable(operator_params or {})
-        safe_operator_summary = to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        safe_operator_summary = (
+            to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        )
         payload = {
             "type": ArtifactType.METRIC.value,
             "name": name,
@@ -139,7 +145,11 @@ class ArtifactStore:
             "dataset_version": dataset_version,
             "operator_name": operator_name,
             "operator_params": safe_operator_params,
-            **({"operator_summary": safe_operator_summary} if safe_operator_summary is not None else {}),
+            **(
+                {"operator_summary": safe_operator_summary}
+                if safe_operator_summary is not None
+                else {}
+            ),
             "created_at": datetime.utcnow().isoformat(),
         }
         rel_key = self._rel_key_for(artifact_id, ".json")
@@ -188,7 +198,9 @@ class ArtifactStore:
                 "preview_rows": preview_df.to_dict(orient="records"),
             }
         )
-        safe_operator_summary = to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        safe_operator_summary = (
+            to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        )
         if safe_operator_summary is not None and isinstance(preview, dict):
             preview["operator_summary"] = safe_operator_summary
 
@@ -219,12 +231,16 @@ class ArtifactStore:
                     tmp_data = tmp_data.with_suffix(".csv")
                     df.to_csv(tmp_data, index=False)
                     data_rel_key = self._rel_key_for(artifact_id, ".csv")
-                    data_storage_path = self._write_file(rel_key=data_rel_key, local_path=tmp_data, content_type="text/csv")
+                    data_storage_path = self._write_file(
+                        rel_key=data_rel_key, local_path=tmp_data, content_type="text/csv"
+                    )
             elif storage_format == TableStorageFormat.CSV:
                 tmp_data = tmp_data.with_suffix(".csv")
                 df.to_csv(tmp_data, index=False)
                 data_rel_key = self._rel_key_for(artifact_id, ".csv")
-                data_storage_path = self._write_file(rel_key=data_rel_key, local_path=tmp_data, content_type="text/csv")
+                data_storage_path = self._write_file(
+                    rel_key=data_rel_key, local_path=tmp_data, content_type="text/csv"
+                )
             else:
                 payload = {
                     "type": ArtifactType.TABLE.value,
@@ -237,7 +253,9 @@ class ArtifactStore:
                 tmp_data = tmp_data.with_suffix(".json")
                 tmp_data.write_text(_safe_json_dumps(payload), encoding="utf-8")
                 data_rel_key = self._rel_key_for(artifact_id, ".data.json")
-                data_storage_path = self._write_file(rel_key=data_rel_key, local_path=tmp_data, content_type="application/json")
+                data_storage_path = self._write_file(
+                    rel_key=data_rel_key, local_path=tmp_data, content_type="application/json"
+                )
 
         except Exception as e:
             logger.error(
@@ -265,7 +283,11 @@ class ArtifactStore:
             "dataset_version": dataset_version,
             "operator_name": operator_name,
             "operator_params": to_jsonable(operator_params or {}),
-            **({"operator_summary": safe_operator_summary} if safe_operator_summary is not None else {}),
+            **(
+                {"operator_summary": safe_operator_summary}
+                if safe_operator_summary is not None
+                else {}
+            ),
         }
         manifest_rel_key = self._rel_key_for(artifact_id, ".json")
         manifest_path = self._write_bytes(
@@ -302,7 +324,9 @@ class ArtifactStore:
         created_at = datetime.utcnow().isoformat()
         safe_spec = to_jsonable(spec)
         safe_operator_params = to_jsonable(operator_params or {})
-        safe_operator_summary = to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        safe_operator_summary = (
+            to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        )
         payload = {
             "type": ArtifactType.CHART.value,
             "name": name,
@@ -312,7 +336,11 @@ class ArtifactStore:
             "dataset_version": dataset_version,
             "operator_name": operator_name,
             "operator_params": safe_operator_params,
-            **({"operator_summary": safe_operator_summary} if safe_operator_summary is not None else {}),
+            **(
+                {"operator_summary": safe_operator_summary}
+                if safe_operator_summary is not None
+                else {}
+            ),
         }
         rel_key = self._rel_key_for(artifact_id, ".json")
         storage_path = self._write_bytes(
@@ -354,10 +382,20 @@ class ArtifactStore:
         fmt = str(report_format or "markdown").lower().strip()
         if fmt not in {"markdown", "md", "html", "json", "text"}:
             fmt = "markdown"
-        suffix = ".md" if fmt in {"markdown", "md"} else ".html" if fmt == "html" else ".json" if fmt == "json" else ".txt"
+        suffix = (
+            ".md"
+            if fmt in {"markdown", "md"}
+            else ".html"
+            if fmt == "html"
+            else ".json"
+            if fmt == "json"
+            else ".txt"
+        )
 
         safe_operator_params = to_jsonable(operator_params or {})
-        safe_operator_summary = to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        safe_operator_summary = (
+            to_jsonable(operator_summary or {}) if operator_summary is not None else None
+        )
         tmp_dir = Path(settings.object_store.cache_dir) / "artifact_tmp"
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp_data = (tmp_dir / f"{artifact_id.hex}").with_suffix(suffix)
@@ -401,7 +439,11 @@ class ArtifactStore:
             "dataset_version": dataset_version,
             "operator_name": operator_name,
             "operator_params": safe_operator_params,
-            **({"operator_summary": safe_operator_summary} if safe_operator_summary is not None else {}),
+            **(
+                {"operator_summary": safe_operator_summary}
+                if safe_operator_summary is not None
+                else {}
+            ),
         }
         manifest_rel_key = self._rel_key_for(artifact_id, ".json")
         manifest_path = self._write_bytes(
@@ -445,15 +487,3 @@ class ArtifactStore:
                 continue
 
         raise DataProcessingException(f"Artifact manifest missing: {artifact_id}") from last_err
-
-    def read_json_path(self, artifact_path: str) -> dict[str, Any]:
-        sp = str(artifact_path or "").strip()
-        if not sp:
-            raise DataProcessingException("Artifact file missing: empty path")
-        try:
-            raw = self._obj.read_bytes(sp) if is_s3_uri(sp) else Path(sp).read_bytes()
-            return json.loads(raw.decode("utf-8"))
-        except FileNotFoundError as e:
-            raise DataProcessingException(f"Artifact file missing: {sp}") from e
-        except Exception as e:
-            raise DataProcessingException(f"Failed to read artifact json: {e}") from e

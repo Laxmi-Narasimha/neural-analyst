@@ -1,4 +1,5 @@
 """Bounded readers shared by upload profiling and conversational analysis."""
+
 from __future__ import annotations
 
 from itertools import islice
@@ -26,9 +27,13 @@ def large_file(path: Path, fmt: str) -> bool:
             return sum(i.file_size for i in archive.infolist()) >= LARGE_BYTES
     if fmt == "parquet":
         import pyarrow.parquet as pq
+
         metadata = pq.ParquetFile(path).metadata
-        return (metadata.num_rows > LARGE_ROWS or
-                sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups)) >= LARGE_BYTES)
+        return (
+            metadata.num_rows > LARGE_ROWS
+            or sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups))
+            >= LARGE_BYTES
+        )
     return False
 
 
@@ -38,12 +43,18 @@ def frames(path: Path, fmt: str, schema=None):
         with path.open("rb") as source:
             encoding = parser._detect_encoding(source)
             sep = "\t" if fmt == "tsv" else parser._detect_delimiter(source, encoding)
-            text = {c["name"]: "string" for c in (schema or {}).get("columns", [])
-                    if c.get("inferred_type") in {"string", "categorical", "text"}}
-            with pd.read_csv(source, sep=sep, encoding=encoding, dtype=text, chunksize=BATCH_ROWS) as reader:
+            text = {
+                c["name"]: "string"
+                for c in (schema or {}).get("columns", [])
+                if c.get("inferred_type") in {"string", "categorical", "text"}
+            }
+            with pd.read_csv(
+                source, sep=sep, encoding=encoding, dtype=text, chunksize=BATCH_ROWS
+            ) as reader:
                 yield from reader
     elif fmt == "parquet":
         import pyarrow.parquet as pq
+
         with pq.ParquetFile(path) as source:
             for batch in source.iter_batches(batch_size=BATCH_ROWS):
                 yield batch.to_pandas()
@@ -60,20 +71,33 @@ def frames(path: Path, fmt: str, schema=None):
                 yield frame.reindex(columns=columns) if selected else frame
     elif fmt == "json":
         import ijson
+
         with path.open("rb") as source:
             first = source.read(1)
             while first and first.isspace():
                 first = source.read(1)
             source.seek(0)
-            records = ijson.items(source, "item" if first == b"[" else "",
-                                  multiple_values=first != b"[", use_float=True)
+            records = ijson.items(
+                source,
+                "item" if first == b"[" else "",
+                multiple_values=first != b"[",
+                use_float=True,
+            )
             names = [c["name"] for c in (schema or {}).get("columns", [])]
             while batch := list(islice(records, BATCH_ROWS)):
-                if any(not isinstance(row, dict) or any(isinstance(v, (dict, list)) for v in row.values()) for row in batch):
-                    raise ValueError("Large JSON uploads need flat records in an array or one record per line.")
+                if any(
+                    not isinstance(row, dict)
+                    or any(isinstance(v, (dict, list)) for v in row.values())
+                    for row in batch
+                ):
+                    raise ValueError(
+                        "Large JSON uploads need flat records in an array or one record per line."
+                    )
                 frame = pd.DataFrame.from_records(batch)
                 if names and set(frame) - set(names):
-                    raise ValueError("New JSON fields were found. Reprocess the dataset to update its schema.")
+                    raise ValueError(
+                        "New JSON fields were found. Reprocess the dataset to update its schema."
+                    )
                 yield frame.reindex(columns=names) if names else frame
     else:
         raise ValueError(f"Unsupported format for batched processing: {fmt}")
@@ -102,7 +126,11 @@ def sample_batches(batches, fmt):
             if not count:
                 sample = batch
             continue
-        candidates = pd.concat([sample, batch], ignore_index=True) if len(sample) else batch.reset_index(drop=True)
+        candidates = (
+            pd.concat([sample, batch], ignore_index=True)
+            if len(sample)
+            else batch.reset_index(drop=True)
+        )
         priorities = np.concatenate([ranks, rng.random(len(batch))])
         if fmt == "xls":
             limit = xls_sample_limit(batch, limit)
@@ -118,13 +146,19 @@ def workbook_sheets(path, fmt, selected):
     """Read the first sheet by default, every sheet for profiling, or a named selection."""
     if fmt == "xls":
         from app.services.legacy_excel import xls_sheets
+
         yield from xls_sheets(path, BATCH_ROWS, selected)
         return
     import openpyxl
+
     book = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
         for index, sheet in enumerate(book.worksheets):
-            if selected == "all" or (selected is None and index == 0) or (selected and sheet.title in selected):
+            if (
+                selected == "all"
+                or (selected is None and index == 0)
+                or (selected and sheet.title in selected)
+            ):
                 yield sheet.title, _xlsx_batches(sheet)
     finally:
         book.close()
@@ -150,4 +184,8 @@ def _xlsx_batches(sheet):
             while name in names:
                 name += ".1"
             names.append(name)
-        yield pd.DataFrame.from_records(batch).reindex(columns=range(len(names))).set_axis(names, axis=1)
+        yield (
+            pd.DataFrame.from_records(batch)
+            .reindex(columns=range(len(names)))
+            .set_axis(names, axis=1)
+        )

@@ -1,65 +1,76 @@
-# AI Enterprise Data Analyst - Dataset API Routes
-# Production-grade REST API for dataset management
+"""Dataset upload, processing, preview, transformation, SQL and deletion."""
 
 from __future__ import annotations
 
 import asyncio
 import re
 import time
-from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.auth import require_permission
 from app.api.schemas import (
     APIResponse,
-    PaginatedResponse,
-    PaginationMeta,
-    DatasetCreate,
-    DatasetUpdate,
-    DatasetResponse,
-    DatasetDetailResponse,
-    DatasetUploadResponse,
-    DatasetStatus,
+    ArtifactResponse,
     ColumnInfo,
-    DatasetVersionResponse,
-    DatasetTransformStep,
-    DatasetTransformPreviewRequest,
-    DatasetTransformPreviewResponse,
-    DatasetTransformApplyRequest,
-    DatasetTransformApplyResponse,
-    DatasetTransformSuggestRequest,
-    DatasetTransformSuggestion,
-    DatasetTransformSuggestResponse,
+    DatasetDetailResponse,
     DatasetQueryRequest,
     DatasetQueryResponse,
-    ArtifactResponse,
+    DatasetResponse,
+    DatasetStatus,
+    DatasetTransformApplyRequest,
+    DatasetTransformApplyResponse,
+    DatasetTransformPreviewRequest,
+    DatasetTransformPreviewResponse,
+    DatasetTransformStep,
+    DatasetTransformSuggestion,
+    DatasetTransformSuggestRequest,
+    DatasetTransformSuggestResponse,
+    DatasetUpdate,
+    DatasetUploadResponse,
+    DatasetVersionResponse,
+    PaginatedResponse,
+    PaginationMeta,
 )
-from app.core.config import settings
-from app.core.exceptions import (
-    FileFormatException,
-    FileUploadException,
-    DataNotFoundException,
-)
-from app.core.logging import get_logger, LogContext
-from app.core.serialization import to_jsonable
 from app.compute.artifacts import ArtifactStore, TableStorageFormat
 from app.compute.starter_questions import starter_plans
+from app.core.config import settings
+from app.core.exceptions import (
+    DataNotFoundException,
+    FileFormatException,
+    FileUploadException,
+)
+from app.core.logging import LogContext, get_logger
+from app.core.serialization import to_jsonable
 from app.models import Artifact as ArtifactModel
 from app.services.artifact_index import ArtifactIndexService
+from app.services.auth_service import AuthUser, Permission
 from app.services.database import get_db_session
 from app.services.dataset_loader import DatasetLoaderService
 from app.services.subscription_service import PREVIEW_OPERATORS, SubscriptionService
-from app.api.routes.auth import require_permission
-from app.services.auth_service import AuthUser, Permission
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
 
 def _schema_dataset_status(value: Any) -> DatasetStatus:
     if isinstance(value, DatasetStatus):
@@ -76,7 +87,9 @@ def _sanitize_filename(name: str) -> str:
     return base or "upload"
 
 
-def _run_duckdb_query_sync(*, file_path: str, file_format: str, sql: str) -> tuple["pd.DataFrame", float]:
+def _run_duckdb_query_sync(
+    *, file_path: str, file_format: str, sql: str
+) -> tuple["pd.DataFrame", float]:
     # Sandboxed: the query cannot read any file but this dataset (see app/services/dataset_sql.py).
     from app.services.dataset_sql import run_dataset_sql
 
@@ -96,8 +109,11 @@ def _load_query_source_df(*, file_path: str, file_format: str) -> "pd.DataFrame"
     raise ValueError("Dataset SQL is supported for CSV/TSV/Parquet only")
 
 
-def _run_sqlite_query_sync(*, file_path: str, file_format: str, sql: str) -> tuple["pd.DataFrame", float]:
+def _run_sqlite_query_sync(
+    *, file_path: str, file_format: str, sql: str
+) -> tuple["pd.DataFrame", float]:
     import sqlite3
+
     import pandas as pd
 
     src_df = _load_query_source_df(file_path=file_path, file_format=file_format)
@@ -115,7 +131,9 @@ def _run_sqlite_query_sync(*, file_path: str, file_format: str, sql: str) -> tup
             pass
 
 
-def _run_dataset_query_sync(*, file_path: str, file_format: str, sql: str) -> tuple["pd.DataFrame", float]:
+def _run_dataset_query_sync(
+    *, file_path: str, file_format: str, sql: str
+) -> tuple["pd.DataFrame", float]:
     try:
         return _run_duckdb_query_sync(file_path=file_path, file_format=file_format, sql=sql)
     except ModuleNotFoundError as e:
@@ -130,16 +148,12 @@ def _run_dataset_query_sync(*, file_path: str, file_format: str, sql: str) -> tu
         return _run_sqlite_query_sync(file_path=file_path, file_format=file_format, sql=sql)
 
 
-# ============================================================================
-# Dataset Repository
-# ============================================================================
-
 class DatasetRepository:
     """Repository for Dataset CRUD operations."""
-    
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
-    
+
     async def create(
         self,
         name: str,
@@ -152,8 +166,9 @@ class DatasetRepository:
         tags: list[str] = None,
     ):
         """Create new dataset record."""
-        from app.models import Dataset, DatasetStatus as ModelDatasetStatus
-        
+        from app.models import Dataset
+        from app.models import DatasetStatus as ModelDatasetStatus
+
         dataset = Dataset(
             name=name,
             description=description,
@@ -163,27 +178,25 @@ class DatasetRepository:
             file_format=file_format,
             owner_id=owner_id,
             tags=tags or [],
-            status=ModelDatasetStatus.PENDING
+            status=ModelDatasetStatus.PENDING,
         )
-        
+
         self.session.add(dataset)
         await self.session.commit()
         await self.session.refresh(dataset)
-        
+
         return dataset
-    
+
     async def get_by_id(self, dataset_id: UUID):
         """Get dataset by ID."""
-        from app.models import Dataset
         from sqlalchemy import select
-        
-        query = select(Dataset).where(
-            Dataset.id == dataset_id,
-            Dataset.is_deleted == False
-        )
+
+        from app.models import Dataset
+
+        query = select(Dataset).where(Dataset.id == dataset_id, Dataset.is_deleted.is_(False))
         result = await self.session.execute(query)
         return result.scalars().first()
-    
+
     async def get_all(
         self,
         owner_id: UUID,
@@ -193,75 +206,67 @@ class DatasetRepository:
         search: Optional[str] = None,
     ):
         """Get all datasets for owner with filtering."""
-        from app.models import Dataset, DatasetStatus as ModelDatasetStatus
-        from sqlalchemy import select, func, or_
-        
-        query = select(Dataset).where(
-            Dataset.owner_id == owner_id,
-            Dataset.is_deleted == False
-        )
-        
+        from sqlalchemy import func, or_, select
+
+        from app.models import Dataset
+        from app.models import DatasetStatus as ModelDatasetStatus
+
+        query = select(Dataset).where(Dataset.owner_id == owner_id, Dataset.is_deleted.is_(False))
+
         if status_filter:
             query = query.where(Dataset.status == ModelDatasetStatus(status_filter.value))
-        
+
         if search:
             query = query.where(
-                or_(
-                    Dataset.name.ilike(f"%{search}%"),
-                    Dataset.description.ilike(f"%{search}%")
-                )
+                or_(Dataset.name.ilike(f"%{search}%"), Dataset.description.ilike(f"%{search}%"))
             )
-        
+
         # Get total count
         count_query = select(func.count()).select_from(query.subquery())
         total_result = await self.session.execute(count_query)
         total = total_result.scalar() or 0
-        
+
         # Apply pagination
         query = query.order_by(Dataset.created_at.desc()).offset(skip).limit(limit)
-        
+
         result = await self.session.execute(query)
         datasets = result.scalars().all()
-        
+
         return datasets, total
-    
+
     async def update(self, dataset_id: UUID, data: dict[str, Any]):
         """Update dataset."""
         dataset = await self.get_by_id(dataset_id)
         if not dataset:
             raise DataNotFoundException("Dataset", dataset_id)
-        
+
         for key, value in data.items():
             if hasattr(dataset, key):
                 setattr(dataset, key, value)
-        
+
         await self.session.commit()
         await self.session.refresh(dataset)
-        
+
         return dataset
-    
+
     async def delete(self, dataset_id: UUID):
         """Soft delete dataset."""
         dataset = await self.get_by_id(dataset_id)
         if not dataset:
             raise DataNotFoundException("Dataset", dataset_id)
-        
+
         dataset.soft_delete()
         await self.session.commit()
-        
+
         return True
 
-
-# ============================================================================
-# API Endpoints
-# ============================================================================
 
 @router.post(
     "/upload",
     response_model=APIResponse[DatasetUploadResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Upload dataset file",
-    description="Upload a data file (CSV, Excel, JSON, Parquet) for analysis"
+    description="Upload a data file (CSV, Excel, JSON, Parquet) for analysis",
 )
 async def upload_dataset(
     background_tasks: BackgroundTasks,
@@ -274,7 +279,7 @@ async def upload_dataset(
 ):
     """
     Upload and process a dataset file.
-    
+
     Supported formats:
     - CSV (.csv)
     - TSV (.tsv)
@@ -283,37 +288,37 @@ async def upload_dataset(
     - Parquet (.parquet)
     """
     context = LogContext(component="DatasetAPI", operation="upload")
-    
+
     user_id = user.user_id
-    
+
     # Validate file extension
     raw_filename = file.filename or "unknown"
     original_filename = Path(raw_filename).name or "unknown"
     safe_original_filename = _sanitize_filename(original_filename)
     extension = Path(original_filename).suffix.lower().lstrip(".")
-    
+
     if extension not in settings.allowed_extensions:
         raise FileFormatException(
             filename=original_filename,
             actual_format=extension,
-            supported_formats=settings.allowed_extensions
+            supported_formats=settings.allowed_extensions,
         )
-    
+
     # Check file size
     file.file.seek(0, 2)  # Seek to end
     file_size = file.file.tell()
     file.file.seek(0)  # Reset
-    
+
     max_size = settings.max_upload_size_mb * 1024 * 1024
     if file_size > max_size:
         raise FileUploadException(
             filename=original_filename,
-            reason=f"File size ({file_size / 1024 / 1024:.1f}MB) exceeds maximum ({settings.max_upload_size_mb}MB)"
+            reason=f"File size ({file_size / 1024 / 1024:.1f}MB) exceeds maximum ({settings.max_upload_size_mb}MB)",
         )
 
     subscription = SubscriptionService(db)
     await subscription.assert_can_upload(user_id, file_size_bytes=file_size)
-    
+
     try:
         # Store the file via the configured object store (local disk or S3).
         from app.services.object_store import get_object_store
@@ -331,18 +336,18 @@ async def upload_dataset(
             src=file.file,
             content_type=getattr(file, "content_type", None),
         )
-        
+
         logger.info(
             f"File uploaded: {original_filename}",
             context=context,
             file_size=file_size,
-            format=extension
+            format=extension,
         )
-        
+
         # Create database record
         repo = DatasetRepository(db)
         tag_list = [t.strip() for t in tags.split(",")] if tags else []
-        
+
         dataset = await repo.create(
             name=name,
             description=description,
@@ -351,11 +356,11 @@ async def upload_dataset(
             file_size=file_size,
             file_format=extension,
             owner_id=user_id,
-            tags=tag_list
+            tags=tag_list,
         )
 
         # Create a persisted job record for processing.
-        from app.models import Job, JobType, JobStatus
+        from app.models import Job, JobStatus, JobType
         from app.workers.dispatcher import enqueue_dataset_processing
 
         job = Job(
@@ -374,22 +379,21 @@ async def upload_dataset(
 
         await subscription.record_upload(user_id)
 
-        enqueue_dataset_processing(background_tasks=background_tasks, dataset_id=dataset.id, job_id=job.id)
-        
+        enqueue_dataset_processing(
+            background_tasks=background_tasks, dataset_id=dataset.id, job_id=job.id
+        )
+
         response = DatasetUploadResponse(
             dataset_id=dataset.id,
             job_id=job.id,
             filename=original_filename,
             file_size_bytes=file_size,
             status=_schema_dataset_status(dataset.status),
-            message="Dataset uploaded successfully. Processing will begin shortly."
+            message="Dataset uploaded successfully. Processing will begin shortly.",
         )
-        
-        return APIResponse.success(
-            data=response,
-            message="Dataset uploaded successfully"
-        )
-        
+
+        return APIResponse.success(data=response, message="Dataset uploaded successfully")
+
     except Exception as e:
         logger.error(f"Upload failed: {e}", context=context, exc_info=True)
         raise FileUploadException(filename=original_filename, reason=str(e))
@@ -399,7 +403,7 @@ async def upload_dataset(
     "",
     response_model=PaginatedResponse[DatasetResponse],
     summary="List datasets",
-    description="Get paginated list of datasets for the current user"
+    description="Get paginated list of datasets for the current user",
 )
 async def list_datasets(
     page: int = Query(1, ge=1, description="Page number"),
@@ -411,20 +415,16 @@ async def list_datasets(
 ):
     """List all datasets with pagination and filtering."""
     user_id = user.user_id
-    
+
     repo = DatasetRepository(db)
     skip = (page - 1) * page_size
-    
+
     datasets, total = await repo.get_all(
-        owner_id=user_id,
-        skip=skip,
-        limit=page_size,
-        status_filter=status,
-        search=search
+        owner_id=user_id, skip=skip, limit=page_size, status_filter=status, search=search
     )
-    
+
     total_pages = (total + page_size - 1) // page_size
-    
+
     dataset_responses = [
         DatasetResponse(
             id=d.id,
@@ -440,11 +440,11 @@ async def list_datasets(
             quality_score=d.quality_score,
             tags=d.tags,
             created_at=d.created_at,
-            updated_at=d.updated_at
+            updated_at=d.updated_at,
         )
         for d in datasets
     ]
-    
+
     return PaginatedResponse(
         status="success",
         data=dataset_responses,
@@ -454,8 +454,8 @@ async def list_datasets(
             page_size=page_size,
             total_pages=total_pages,
             has_next=page < total_pages,
-            has_prev=page > 1
-        )
+            has_prev=page > 1,
+        ),
     )
 
 
@@ -463,7 +463,7 @@ async def list_datasets(
     "/{dataset_id}",
     response_model=APIResponse[DatasetDetailResponse],
     summary="Get dataset details",
-    description="Get detailed information about a specific dataset"
+    description="Get detailed information about a specific dataset",
 )
 async def get_dataset(
     dataset_id: UUID,
@@ -473,13 +473,13 @@ async def get_dataset(
     """Get dataset by ID with full details."""
     repo = DatasetRepository(db)
     dataset = await repo.get_by_id(dataset_id)
-    
+
     if not dataset:
         raise DataNotFoundException("Dataset", dataset_id)
 
     if dataset.owner_id != user.user_id:
         raise DataNotFoundException("Dataset", dataset_id)
-    
+
     # Convert columns to ColumnInfo
     columns = [
         ColumnInfo(
@@ -491,22 +491,25 @@ async def get_dataset(
             null_count=c.null_count,
             null_percentage=c.null_percentage,
             unique_count=c.unique_count,
-            statistics=c.statistics
+            statistics=c.statistics,
         )
         for c in dataset.columns
     ]
-    
+
     dataset_status = _schema_dataset_status(dataset.status)
     questions = starter_plans(dataset.schema_info) if dataset_status == DatasetStatus.READY else {}
     subscription = SubscriptionService(db)
     if questions and subscription.is_enforcement_enabled():
         account = await subscription.get_status(user.user_id)
         if account["limits"].get("compute_sessions") == 0:
-            questions = {q: step for q, step in questions.items() if step["operator"] in PREVIEW_OPERATORS}
+            questions = {
+                q: step for q, step in questions.items() if step["operator"] in PREVIEW_OPERATORS
+            }
 
     schema_info = dataset.schema_info or {}
     if dataset_status == DatasetStatus.READY and dataset.file_format in {"xls", "xlsx"}:
         from app.services.workbook_scope import workbook_catalog
+
         catalog = await workbook_catalog(dataset, db)
         if "worksheet_catalog" not in schema_info:
             await db.commit()
@@ -531,9 +534,9 @@ async def get_dataset(
         columns=columns,
         schema_info=schema_info,
         quality_report=dataset.quality_report,
-        profile_report=dataset.profile_report
+        profile_report=dataset.profile_report,
     )
-    
+
     return APIResponse.success(data=response)
 
 
@@ -541,7 +544,7 @@ async def get_dataset(
     "/{dataset_id}",
     response_model=APIResponse[DatasetResponse],
     summary="Update dataset",
-    description="Update dataset metadata"
+    description="Update dataset metadata",
 )
 async def update_dataset(
     dataset_id: UUID,
@@ -554,10 +557,10 @@ async def update_dataset(
     existing = await repo.get_by_id(dataset_id)
     if not existing or existing.owner_id != user.user_id:
         raise DataNotFoundException("Dataset", dataset_id)
-    
+
     update_dict = update_data.model_dump(exclude_unset=True)
     dataset = await repo.update(dataset_id, update_dict)
-    
+
     response = DatasetResponse(
         id=dataset.id,
         name=dataset.name,
@@ -572,20 +575,17 @@ async def update_dataset(
         quality_score=dataset.quality_score,
         tags=dataset.tags,
         created_at=dataset.created_at,
-        updated_at=dataset.updated_at
+        updated_at=dataset.updated_at,
     )
-    
-    return APIResponse.success(
-        data=response,
-        message="Dataset updated successfully"
-    )
+
+    return APIResponse.success(data=response, message="Dataset updated successfully")
 
 
 @router.delete(
     "/{dataset_id}",
     response_model=APIResponse[None],
     summary="Delete dataset",
-    description="Delete a dataset (soft delete)"
+    description="Delete a dataset (soft delete)",
 )
 async def delete_dataset(
     dataset_id: UUID,
@@ -598,11 +598,8 @@ async def delete_dataset(
     if not existing or existing.owner_id != user.user_id:
         raise DataNotFoundException("Dataset", dataset_id)
     await repo.delete(dataset_id)
-    
-    return APIResponse.success(
-        data=None,
-        message="Dataset deleted successfully"
-    )
+
+    return APIResponse.success(data=None, message="Dataset deleted successfully")
 
 
 @router.post(
@@ -618,12 +615,22 @@ async def purge_dataset(
     user: AuthUser = Depends(require_permission(Permission.DELETE_DATA)),
 ):
     from app.models import Dataset as DatasetModel
-    from app.models import Job as JobModel, JobStatus as ModelJobStatus, JobType as ModelJobType
+    from app.models import Job as JobModel
+    from app.models import JobStatus as ModelJobStatus
+    from app.models import JobType as ModelJobType
     from app.workers.dispatcher import enqueue_dataset_purge
 
-    ds = (await db.execute(
-        select(DatasetModel).where(DatasetModel.id == dataset_id, DatasetModel.owner_id == user.user_id)
-    )).scalars().first()
+    ds = (
+        (
+            await db.execute(
+                select(DatasetModel).where(
+                    DatasetModel.id == dataset_id, DatasetModel.owner_id == user.user_id
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
     if ds is None:
         raise DataNotFoundException("Dataset", dataset_id)
 
@@ -660,7 +667,7 @@ async def purge_dataset(
     "/{dataset_id}/process",
     response_model=APIResponse[DatasetResponse],
     summary="Process dataset",
-    description="Manually trigger dataset processing"
+    description="Manually trigger dataset processing",
 )
 async def process_dataset(
     dataset_id: UUID,
@@ -670,16 +677,16 @@ async def process_dataset(
 ):
     """Process dataset file to extract schema and profile."""
     context = LogContext(component="DatasetAPI", operation="process")
-    
+
     repo = DatasetRepository(db)
     dataset = await repo.get_by_id(dataset_id)
-    
+
     if not dataset:
         raise DataNotFoundException("Dataset", dataset_id)
 
     if dataset.owner_id != user.user_id:
         raise DataNotFoundException("Dataset", dataset_id)
-    
+
     from app.models import DatasetStatus as ModelDatasetStatus
 
     if dataset.status == ModelDatasetStatus.READY:
@@ -704,9 +711,11 @@ async def process_dataset(
         )
 
     # Mark as processing and enqueue background work.
-    dataset = await repo.update(dataset_id, {"status": ModelDatasetStatus.PROCESSING, "error_message": None})
+    dataset = await repo.update(
+        dataset_id, {"status": ModelDatasetStatus.PROCESSING, "error_message": None}
+    )
 
-    from app.models import Job, JobType, JobStatus
+    from app.models import Job, JobStatus, JobType
     from app.workers.dispatcher import enqueue_dataset_processing
 
     job = Job(
@@ -723,7 +732,9 @@ async def process_dataset(
     await db.commit()
     await db.refresh(job)
 
-    enqueue_dataset_processing(background_tasks=background_tasks, dataset_id=dataset.id, job_id=job.id)
+    enqueue_dataset_processing(
+        background_tasks=background_tasks, dataset_id=dataset.id, job_id=job.id
+    )
 
     logger.info("Dataset processing enqueued", context=context, dataset_id=str(dataset.id))
 
@@ -771,7 +782,9 @@ async def query_uploaded_dataset(
     from app.models import DatasetStatus as ModelDatasetStatus
 
     if dataset.status != ModelDatasetStatus.READY:
-        raise HTTPException(status_code=400, detail="Dataset must be processed (ready) before querying")
+        raise HTTPException(
+            status_code=400, detail="Dataset must be processed (ready) before querying"
+        )
 
     from app.services.sql_safety import UnsafeSQLError, enforce_row_limit, validate_dataset_sql
 
@@ -786,7 +799,9 @@ async def query_uploaded_dataset(
 
     timeout = int(settings.connections.query_timeout_seconds)
     if request.timeout_seconds is not None:
-        timeout = max(1, min(int(request.timeout_seconds), int(settings.connections.query_timeout_seconds)))
+        timeout = max(
+            1, min(int(request.timeout_seconds), int(settings.connections.query_timeout_seconds))
+        )
 
     file_path = str(getattr(dataset, "file_path", "") or "").strip()
     file_format = str(getattr(dataset, "file_format", "") or "").strip().lower()
@@ -810,7 +825,9 @@ async def query_uploaded_dataset(
 
     try:
         df, dur_ms = await asyncio.wait_for(
-            asyncio.to_thread(_run_dataset_query_sync, file_path=file_path, file_format=file_format, sql=limited),
+            asyncio.to_thread(
+                _run_dataset_query_sync, file_path=file_path, file_format=file_format, sql=limited
+            ),
             timeout=float(timeout),
         )
     except asyncio.TimeoutError:
@@ -840,7 +857,7 @@ async def query_uploaded_dataset(
                 select(ArtifactModel).where(
                     ArtifactModel.id == ref.artifact_id,
                     ArtifactModel.owner_id == user.user_id,
-                    ArtifactModel.is_deleted == False,  # noqa: E712
+                    ArtifactModel.is_deleted.is_(False),  # noqa: E712
                 )
             )
         )
@@ -908,11 +925,19 @@ async def list_dataset_versions(
     q = select(DatasetVersion).where(
         DatasetVersion.dataset_id == dataset_id,
         DatasetVersion.owner_id == user.user_id,
-        DatasetVersion.is_deleted == False,  # noqa: E712
+        DatasetVersion.is_deleted.is_(False),  # noqa: E712
     )
 
     total = (await db.execute(select(func.count()).select_from(q.subquery()))).scalar() or 0
-    versions = (await db.execute(q.order_by(DatasetVersion.created_at.desc()).offset(skip).limit(page_size))).scalars().all()
+    versions = (
+        (
+            await db.execute(
+                q.order_by(DatasetVersion.created_at.desc()).offset(skip).limit(page_size)
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     active_path = str(dataset.file_path)
     items: list[DatasetVersionResponse] = []
@@ -972,13 +997,15 @@ async def activate_dataset_version(
     from app.models import DatasetVersion as DatasetVersionModel
 
     ds = (
-        (await db.execute(
-            select(DatasetModel).where(
-                DatasetModel.id == dataset_id,
-                DatasetModel.is_deleted == False,  # noqa: E712
-                DatasetModel.owner_id == user.user_id,
+        (
+            await db.execute(
+                select(DatasetModel).where(
+                    DatasetModel.id == dataset_id,
+                    DatasetModel.is_deleted.is_(False),  # noqa: E712
+                    DatasetModel.owner_id == user.user_id,
+                )
             )
-        ))
+        )
         .scalars()
         .first()
     )
@@ -986,14 +1013,16 @@ async def activate_dataset_version(
         raise DataNotFoundException("Dataset", dataset_id)
 
     ver = (
-        (await db.execute(
-            select(DatasetVersionModel).where(
-                DatasetVersionModel.id == version_id,
-                DatasetVersionModel.dataset_id == dataset_id,
-                DatasetVersionModel.owner_id == user.user_id,
-                DatasetVersionModel.is_deleted == False,  # noqa: E712
+        (
+            await db.execute(
+                select(DatasetVersionModel).where(
+                    DatasetVersionModel.id == version_id,
+                    DatasetVersionModel.dataset_id == dataset_id,
+                    DatasetVersionModel.owner_id == user.user_id,
+                    DatasetVersionModel.is_deleted.is_(False),  # noqa: E712
+                )
             )
-        ))
+        )
         .scalars()
         .first()
     )
@@ -1034,7 +1063,9 @@ async def activate_dataset_version(
     schema_cols = schema.get("columns")
     if isinstance(schema_cols, list):
         cols = schema_cols
-    elif isinstance(ver.profile_report, dict) and isinstance(ver.profile_report.get("columns"), list):
+    elif isinstance(ver.profile_report, dict) and isinstance(
+        ver.profile_report.get("columns"), list
+    ):
         cols = ver.profile_report.get("columns")
 
     await db.execute(delete(DatasetColumnModel).where(DatasetColumnModel.dataset_id == dataset_id))
@@ -1111,7 +1142,10 @@ async def suggest_dataset_transform(
     from app.models import DatasetStatus as ModelDatasetStatus
 
     if dataset.status != ModelDatasetStatus.READY:
-        raise HTTPException(status_code=400, detail="Dataset must be processed (ready) before generating transform suggestions")
+        raise HTTPException(
+            status_code=400,
+            detail="Dataset must be processed (ready) before generating transform suggestions",
+        )
 
     from app.services.dataset_transform_suggestions import DatasetTransformSuggestionService
 
@@ -1165,12 +1199,17 @@ async def preview_dataset_transform(
     if not dataset or dataset.owner_id != user.user_id:
         raise DataNotFoundException("Dataset", dataset_id)
 
-    from app.services.dataset_transformations import DatasetTransformError, apply_transform_steps, build_preview_diff
-
     from app.models import DatasetStatus as ModelDatasetStatus
+    from app.services.dataset_transformations import (
+        DatasetTransformError,
+        apply_transform_steps,
+        build_preview_diff,
+    )
 
     if dataset.status != ModelDatasetStatus.READY:
-        raise HTTPException(status_code=400, detail="Dataset must be processed (ready) before transforming")
+        raise HTTPException(
+            status_code=400, detail="Dataset must be processed (ready) before transforming"
+        )
 
     loader = DatasetLoaderService(db)
     loaded = await loader.load_dataset(
@@ -1182,7 +1221,9 @@ async def preview_dataset_transform(
 
     try:
         out = apply_transform_steps(loaded.df, request.steps)
-        diff = build_preview_diff(before=loaded.df, after=out.df, preview_rows=int(request.preview_rows))
+        diff = build_preview_diff(
+            before=loaded.df, after=out.df, preview_rows=int(request.preview_rows)
+        )
     except DatasetTransformError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1215,9 +1256,13 @@ async def apply_dataset_transform(
     from app.models import DatasetStatus as ModelDatasetStatus
 
     if dataset.status != ModelDatasetStatus.READY:
-        raise HTTPException(status_code=400, detail="Dataset must be processed (ready) before transforming")
+        raise HTTPException(
+            status_code=400, detail="Dataset must be processed (ready) before transforming"
+        )
 
-    from app.models import Job, JobStatus as ModelJobStatus, JobType as ModelJobType
+    from app.models import Job
+    from app.models import JobStatus as ModelJobStatus
+    from app.models import JobType as ModelJobType
     from app.workers.dispatcher import enqueue_dataset_transform
 
     payload = {
@@ -1241,7 +1286,9 @@ async def apply_dataset_transform(
     await db.commit()
     await db.refresh(job)
 
-    enqueue_dataset_transform(background_tasks=background_tasks, dataset_id=dataset_id, job_id=job.id)
+    enqueue_dataset_transform(
+        background_tasks=background_tasks, dataset_id=dataset_id, job_id=job.id
+    )
 
     resp = DatasetTransformApplyResponse(
         dataset_id=dataset_id,

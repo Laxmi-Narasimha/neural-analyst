@@ -35,7 +35,9 @@ def build_chart(
     return chart_to_spec(chart)
 
 
-def importance_bar_chart(importance: dict[str, float], *, title: str = "Feature importance", top_n: int = 15) -> dict[str, Any]:
+def importance_bar_chart(
+    importance: dict[str, float], *, title: str = "Feature importance", top_n: int = 15
+) -> dict[str, Any]:
     rows = sorted(importance.items(), key=lambda x: -abs(float(x[1])))[:top_n]
     df = pd.DataFrame([{"feature": k, "importance": float(v)} for k, v in rows])
     return build_chart(df, chart_type=ChartType.BAR, x="feature", y="importance", title=title)

@@ -13,7 +13,9 @@ logger = get_logger(__name__)
 
 def _handle_enqueue_failure(kind: str, error: Exception) -> None:
     if settings.deployment_mode == DeploymentMode.SAAS:
-        raise RuntimeError(f"{kind} queue unavailable; hosted jobs cannot run in the API process") from error
+        raise RuntimeError(
+            f"{kind} queue unavailable; hosted jobs cannot run in the API process"
+        ) from error
     logger.warning(f"Celery {kind} enqueue failed; falling back to local background task: {error}")
 
 
@@ -172,8 +174,8 @@ def enqueue_ml_training(
         except Exception as e:
             _handle_enqueue_failure("ML", e)
 
-    from app.services.ml_training_service import MLTrainingService
     from app.services.database import db_manager
+    from app.services.ml_training_service import MLTrainingService
 
     async def _run() -> None:
         async with db_manager.session() as session:

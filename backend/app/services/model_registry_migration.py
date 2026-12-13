@@ -49,6 +49,10 @@ async def migrate_shared_model_registry() -> dict[str, Any]:
     owners: dict[str, UUID] = {}
     if ids:
         async with db_manager.session() as session:
-            rows = await session.execute(select(Dataset.id, Dataset.owner_id).where(Dataset.id.in_(ids)))
+            rows = await session.execute(
+                select(Dataset.id, Dataset.owner_id).where(Dataset.id.in_(ids))
+            )
             owners = {str(i): o for i, o in rows.all() if o is not None}
-    return await asyncio.to_thread(migrate_shared_registry, lambda dataset_id: owners.get(str(dataset_id)))
+    return await asyncio.to_thread(
+        migrate_shared_registry, lambda dataset_id: owners.get(str(dataset_id))
+    )

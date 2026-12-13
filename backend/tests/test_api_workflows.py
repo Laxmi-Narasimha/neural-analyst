@@ -1,11 +1,4 @@
-"""
-Production QA matrix — API-level coverage for every wired UI button/flow.
-
-Maps frontend buttons (analysis/new, datasets, connections, etc.) to backend
-endpoints and asserts happy-path responses. Run before release:
-
-  pytest tests/test_production_qa_matrix.py -v
-"""
+"""Every action the web app offers, exercised through the API."""
 
 from __future__ import annotations
 
@@ -34,11 +27,26 @@ ANALYSIS_BUTTONS: list[tuple[str, list[dict] | None]] = [
     ("uniqueness", [{"operator": "uniqueness_scan", "params": {"max_columns": 200}}]),
     ("text", [{"operator": "text_summary", "params": {"max_columns": 25}}]),
     ("trend", [{"operator": "resample_aggregate", "params": {"freq": "M", "max_points": 200}}]),
-    ("time_anomalies", [{"operator": "time_anomaly_scan", "params": {"freq": "M", "max_points": 200}}]),
+    (
+        "time_anomalies",
+        [{"operator": "time_anomaly_scan", "params": {"freq": "M", "max_points": 200}}],
+    ),
     ("segments", [{"operator": "segment_summary", "params": {"limit": 50}}]),
     ("segment_deep_dive", [{"operator": "segment_deep_dive", "params": {"limit": 10}}]),
     ("correlation", [{"operator": "correlation_matrix", "params": {"max_columns": 25}}]),
-    ("associations", [{"operator": "association_scan", "params": {"max_categorical_columns": 20, "max_numeric_columns": 20, "max_pairs": 200}}]),
+    (
+        "associations",
+        [
+            {
+                "operator": "association_scan",
+                "params": {
+                    "max_categorical_columns": 20,
+                    "max_numeric_columns": 20,
+                    "max_pairs": 200,
+                },
+            }
+        ],
+    ),
     ("outliers", [{"operator": "outlier_scan", "params": {"max_columns": 25}}]),
     ("outlier_explain", [{"operator": "outlier_explain", "params": {}}]),
 ]
@@ -115,11 +123,18 @@ async def qa_env(tmp_path_factory):
                 password = "Str0ngPassw0rd!"
                 reg = await client.post(
                     "/api/v1/auth/register",
-                    json={"email": email, "password": password, "role": "analyst", "full_name": "QA Matrix"},
+                    json={
+                        "email": email,
+                        "password": password,
+                        "role": "analyst",
+                        "full_name": "QA Matrix",
+                    },
                 )
                 assert reg.status_code in {200, 201, 400}, reg.text
 
-                login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+                login = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
                 assert login.status_code == 200, login.text
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
@@ -149,12 +164,16 @@ async def qa_env(tmp_path_factory):
 async def qa_dataset(qa_env):
     """Single shared dataset for parametrized button tests (avoids upload storms)."""
     client, headers = qa_env["client"], qa_env["headers"]
-    return await _upload_and_process(client, headers, _qa_csv(), "QA Shared Dataset")
+    return await upload_and_process(client, headers, _qa_csv(), "QA Shared Dataset")
 
 
-async def _upload_and_process(client: httpx.AsyncClient, headers: dict, csv_text: str, name: str) -> UUID:
+async def upload_and_process(
+    client: httpx.AsyncClient, headers: dict, csv_text: str, name: str
+) -> UUID:
     files = {"file": ("qa.csv", csv_text.encode("utf-8"), "text/csv")}
-    res = await client.post("/api/v1/datasets/upload", headers=headers, files=files, data={"name": name})
+    res = await client.post(
+        "/api/v1/datasets/upload", headers=headers, files=files, data={"name": name}
+    )
     assert res.status_code == 201, res.text
     payload = res.json()["data"]
     dataset_id = UUID(payload["dataset_id"])
@@ -177,7 +196,12 @@ async def _run_analysis_to_completion(
     created = await client.post(
         "/api/v1/analyses",
         headers=headers,
-        json={"name": name, "dataset_id": str(dataset_id), "analysis_type": "eda", "config": config},
+        json={
+            "name": name,
+            "dataset_id": str(dataset_id),
+            "analysis_type": "eda",
+            "config": config,
+        },
     )
     assert created.status_code == 201, created.text
     analysis_id = UUID(created.json()["data"]["id"])
@@ -256,7 +280,7 @@ async def test_qa_dashboard_summary(qa_env):
 @pytest.mark.asyncio
 async def test_qa_datasets_upload_list_get_sql_transform_versions(qa_env):
     client, headers = qa_env["client"], qa_env["headers"]
-    dataset_id = await _upload_and_process(client, headers, _qa_csv(), "QA Dataset")
+    dataset_id = await upload_and_process(client, headers, _qa_csv(), "QA Dataset")
 
     listing = await client.get("/api/v1/datasets?page=1&page_size=20", headers=headers)
     assert listing.status_code == 200, listing.text
@@ -289,7 +313,9 @@ async def test_qa_datasets_upload_list_get_sql_transform_versions(qa_env):
         )
         assert preview.status_code == 200, preview.text
 
-    versions = await client.get(f"/api/v1/datasets/{dataset_id}/versions?page=1&page_size=20", headers=headers)
+    versions = await client.get(
+        f"/api/v1/datasets/{dataset_id}/versions?page=1&page_size=20", headers=headers
+    )
     assert versions.status_code == 200, versions.text
 
 
@@ -297,7 +323,7 @@ async def test_qa_datasets_upload_list_get_sql_transform_versions(qa_env):
 @pytest.mark.asyncio
 async def test_qa_chat_send_list_get_delete_and_no_dataset_guard(qa_env):
     client, headers = qa_env["client"], qa_env["headers"]
-    dataset_id = await _upload_and_process(client, headers, _qa_csv(), "Chat QA")
+    dataset_id = await upload_and_process(client, headers, _qa_csv(), "Chat QA")
 
     chat = await client.post(
         "/api/v1/chat",
@@ -323,7 +349,9 @@ async def test_qa_chat_send_list_get_delete_and_no_dataset_guard(qa_env):
     no_ds_body = no_ds.json()["data"]
     content = str(no_ds_body.get("content") or "").lower()
     assert (no_ds_body.get("metadata") or {}).get("no_dataset") is True
-    assert not any(isinstance(a, dict) and a.get("operator") for a in (no_ds_body.get("agent_actions") or []))
+    assert not any(
+        isinstance(a, dict) and a.get("operator") for a in (no_ds_body.get("agent_actions") or [])
+    )
     assert not re.search(r"\b\d{2,}\s+rows\b", content), content
     assert any(w in content for w in ["dataset", "upload", "select", "attach"])
 
@@ -365,7 +393,7 @@ async def test_qa_analysis_new_buttons(qa_env, qa_dataset, button_id: str, plan:
 @pytest.mark.asyncio
 async def test_qa_analysis_detail_cancel_export_actions(qa_env):
     client, headers = qa_env["client"], qa_env["headers"]
-    dataset_id = await _upload_and_process(client, headers, _qa_csv(), "Detail QA")
+    dataset_id = await upload_and_process(client, headers, _qa_csv(), "Detail QA")
 
     parent_id = await _run_analysis_to_completion(
         client,
@@ -375,7 +403,9 @@ async def test_qa_analysis_detail_cancel_export_actions(qa_env):
         plan=None,
     )
 
-    export = await client.post(f"/api/v1/analyses/{parent_id}/export?format=markdown", headers=headers)
+    export = await client.post(
+        f"/api/v1/analyses/{parent_id}/export?format=markdown", headers=headers
+    )
     assert export.status_code == 200, export.text
     assert export.json()["data"].get("artifact_id")
 
@@ -402,7 +432,7 @@ async def test_qa_analysis_detail_cancel_export_actions(qa_env):
 @pytest.mark.asyncio
 async def test_qa_data_speaks_jobs_artifacts_reports(qa_env):
     client, headers = qa_env["client"], qa_env["headers"]
-    dataset_id = await _upload_and_process(client, headers, _qa_csv(), "Speaks QA")
+    dataset_id = await upload_and_process(client, headers, _qa_csv(), "Speaks QA")
 
     speaks = await client.post(
         "/api/v1/data-speaks/run",
@@ -420,7 +450,11 @@ async def test_qa_data_speaks_jobs_artifacts_reports(qa_env):
     assert artifacts.status_code == 200, artifacts.text
     art_items = _extract_items(artifacts.json())
     table_art = next(
-        (it for it in art_items if str(it.get("artifact_type") or "").lower() in {"table", "dataframe", "csv"}),
+        (
+            it
+            for it in art_items
+            if str(it.get("artifact_type") or "").lower() in {"table", "dataframe", "csv"}
+        ),
         art_items[0] if art_items else None,
     )
     if table_art:
@@ -428,9 +462,15 @@ async def test_qa_data_speaks_jobs_artifacts_reports(qa_env):
         if art_id:
             art = await client.get(f"/api/v1/artifacts/{art_id}", headers=headers)
             assert art.status_code == 200, art.text
-            art_type = str(art.json().get("data", {}).get("artifact_type") or table_art.get("artifact_type") or "").lower()
+            art_type = str(
+                art.json().get("data", {}).get("artifact_type")
+                or table_art.get("artifact_type")
+                or ""
+            ).lower()
             if art_type in {"table", "dataframe", "csv"}:
-                rows = await client.get(f"/api/v1/artifacts/{art_id}/rows?offset=0&limit=5", headers=headers)
+                rows = await client.get(
+                    f"/api/v1/artifacts/{art_id}/rows?offset=0&limit=5", headers=headers
+                )
                 assert rows.status_code == 200, rows.text
 
     report_art = next(
@@ -508,9 +548,11 @@ async def test_qa_quality_domains_and_billing_status(qa_env):
 @pytest.mark.asyncio
 async def test_qa_analyses_list_and_dataset_delete(qa_env):
     client, headers = qa_env["client"], qa_env["headers"]
-    dataset_id = await _upload_and_process(client, headers, _qa_csv(), "Delete QA")
+    dataset_id = await upload_and_process(client, headers, _qa_csv(), "Delete QA")
 
-    analyses = await client.get(f"/api/v1/analyses?page=1&page_size=20&dataset_id={dataset_id}", headers=headers)
+    analyses = await client.get(
+        f"/api/v1/analyses?page=1&page_size=20&dataset_id={dataset_id}", headers=headers
+    )
     assert analyses.status_code == 200, analyses.text
 
     deleted = await client.delete(f"/api/v1/datasets/{dataset_id}", headers=headers)

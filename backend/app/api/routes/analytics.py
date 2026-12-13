@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Analytics API Routes
-# Advanced analytics endpoints
+"""Statistical tests, forecasting, segmentation, anomaly detection and experiments."""
 
 from __future__ import annotations
 
@@ -8,20 +7,21 @@ from typing import Any, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import get_current_user, require_permission
 from app.compute.artifacts import ArtifactStore
-from app.core.serialization import to_jsonable
-from app.services.auth_service import AuthUser, Permission
-from app.services.artifact_index import ArtifactIndexService
-from app.services.database import get_db_session
-from app.services.dataset_loader import DatasetLoaderService
+
 # NOTE: ML imports (statistical_tests, segmentation, customer_analytics, etc.)
 # are done lazily INSIDE each route function to avoid loading torch/sklearn/scipy
 # at startup, which adds 2+ minutes of import time.
 from app.core.logging import get_logger
+from app.core.serialization import to_jsonable
+from app.services.artifact_index import ArtifactIndexService
+from app.services.auth_service import AuthUser, Permission
+from app.services.database import get_db_session
+from app.services.dataset_loader import DatasetLoaderService
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -36,19 +36,18 @@ def _artifact_ref_to_dict(a: Any) -> dict[str, Any]:
         "created_at": getattr(a, "created_at", None),
         "storage_path": getattr(a, "storage_path", None),
         "preview": to_jsonable(getattr(a, "preview", None) or {}),
-        "dataset_id": str(getattr(a, "dataset_id", None)) if getattr(a, "dataset_id", None) else None,
+        "dataset_id": str(getattr(a, "dataset_id", None))
+        if getattr(a, "dataset_id", None)
+        else None,
         "dataset_version": getattr(a, "dataset_version", None),
         "operator_name": getattr(a, "operator_name", None),
         "operator_params": to_jsonable(getattr(a, "operator_params", None) or {}),
     }
 
 
-# ============================================================================
-# Schemas
-# ============================================================================
-
 class StatisticalTestRequest(BaseModel):
     """Statistical test request."""
+
     dataset_id: UUID
     test_type: str  # t_test, anova, chi_square, correlation
     group_column: Optional[str] = None
@@ -59,6 +58,7 @@ class StatisticalTestRequest(BaseModel):
 
 class SegmentationRequest(BaseModel):
     """Segmentation request."""
+
     dataset_id: UUID
     method: str = "kmeans"
     n_segments: int = 5
@@ -67,6 +67,7 @@ class SegmentationRequest(BaseModel):
 
 class CustomerAnalyticsRequest(BaseModel):
     """Customer analytics request."""
+
     dataset_id: UUID
     analysis_type: str  # rfm, cohort, clv, churn
     customer_column: str
@@ -76,6 +77,7 @@ class CustomerAnalyticsRequest(BaseModel):
 
 class ForecastRequest(BaseModel):
     """Forecasting request."""
+
     dataset_id: UUID
     date_column: str
     value_column: str
@@ -85,6 +87,7 @@ class ForecastRequest(BaseModel):
 
 class AnomalyDetectionRequest(BaseModel):
     """Anomaly detection request."""
+
     dataset_id: UUID
     columns: Optional[list[str]] = None
     method: str = "isolation_forest"
@@ -93,6 +96,7 @@ class AnomalyDetectionRequest(BaseModel):
 
 class ABTestRequest(BaseModel):
     """A/B test analysis request."""
+
     control_conversions: int
     control_total: int
     treatment_conversions: int
@@ -103,36 +107,37 @@ class ABTestRequest(BaseModel):
 
 class DataProfileRequest(BaseModel):
     """Data profiling request."""
+
     dataset_id: UUID
 
 
 class BIMetricsRequest(BaseModel):
     """BI metrics request."""
+
     dataset_id: UUID
     revenue_column: Optional[str] = None
     user_column: Optional[str] = None
     date_column: Optional[str] = None
 
 
-# ============================================================================
-# Routes
-# ============================================================================
-
 @router.post("/statistical-test")
 async def run_statistical_test(
     request: StatisticalTestRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Run statistical test."""
     try:
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.statistical_tests import get_statistical_testing_engine
+
         engine = get_statistical_testing_engine(request.alpha)
-        
+
         if request.test_type == "correlation":
             # Correlation matrix
             result = engine.correlation_matrix(df)
@@ -142,7 +147,7 @@ async def run_statistical_test(
                 df,
                 group_col=request.group_column,
                 value_col=request.value_column,
-                groups=request.groups
+                groups=request.groups,
             )
 
         result_json = to_jsonable(result)
@@ -188,14 +193,20 @@ async def run_statistical_test(
                                 "corr": v.get("statistic"),
                                 "p_value": v.get("p_value"),
                                 "is_significant": v.get("is_significant"),
-                                "method": ((v.get("details") or {}) if isinstance(v.get("details"), dict) else {}).get("method"),
+                                "method": (
+                                    (v.get("details") or {})
+                                    if isinstance(v.get("details"), dict)
+                                    else {}
+                                ).get("method"),
                             }
                         )
                     if rows:
                         pairs = pd.DataFrame(rows)
                         try:
                             pairs["abs_corr"] = pairs["corr"].abs()
-                            pairs = pairs.sort_values("abs_corr", ascending=False).drop(columns=["abs_corr"])
+                            pairs = pairs.sort_values("abs_corr", ascending=False).drop(
+                                columns=["abs_corr"]
+                            )
                         except Exception:
                             pass
                         pairs = pairs.head(200).reset_index(drop=True)
@@ -249,39 +260,41 @@ async def run_statistical_test(
         except Exception:
             artifacts = []
 
-        return {"status": "success", "result": result_json, "dataset_version": dataset_version, "artifacts": artifacts}
-        
+        return {
+            "status": "success",
+            "result": result_json,
+            "dataset_version": dataset_version,
+            "artifacts": artifacts,
+        }
+
     except Exception as e:
         logger.error(f"Statistical test error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/segmentation")
 async def run_segmentation(
     request: SegmentationRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Run customer/data segmentation."""
     try:
         from app.ml.segmentation import SegmentationMethod
-        
+
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.segmentation import get_segmentation_engine
+
         engine = get_segmentation_engine()
-        
+
         method = SegmentationMethod(request.method)
         result = engine.segment(
-            df,
-            method=method,
-            n_segments=request.n_segments,
-            features=request.features
+            df, method=method, n_segments=request.n_segments, features=request.features
         )
         result_json = to_jsonable(result.to_dict())
         artifacts: list[dict[str, Any]] = []
@@ -333,7 +346,10 @@ async def run_segmentation(
                                 name=f"Segmentation {k}",
                                 value=float(qm[k]),
                                 unit="metric",
-                                details={"method": request.method, "n_segments": request.n_segments},
+                                details={
+                                    "method": request.method,
+                                    "n_segments": request.n_segments,
+                                },
                                 dataset_id=request.dataset_id,
                                 dataset_version=dataset_version,
                                 operator_name=op_name,
@@ -366,28 +382,28 @@ async def run_segmentation(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"Segmentation error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/customer-analytics")
 async def run_customer_analytics(
     request: CustomerAnalyticsRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Run customer analytics (RFM, Cohort, CLV, Churn)."""
     try:
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.customer_analytics import get_customer_analytics_engine
+
         engine = get_customer_analytics_engine()
 
         analysis_type = str(request.analysis_type or "").strip().lower()
@@ -433,9 +449,15 @@ async def run_customer_analytics(
                 date_col=request.date_column,
                 amount_col=amount_col,
             )
-            clv_sorted = sorted(clv_results, key=lambda x: float(getattr(x, "predicted_clv", 0.0) or 0.0), reverse=True)
+            clv_sorted = sorted(
+                clv_results,
+                key=lambda x: float(getattr(x, "predicted_clv", 0.0) or 0.0),
+                reverse=True,
+            )
             top = [c.to_dict() for c in clv_sorted[:100]]
-            total_pred = float(sum(float(getattr(c, "predicted_clv", 0.0) or 0.0) for c in clv_results))
+            total_pred = float(
+                sum(float(getattr(c, "predicted_clv", 0.0) or 0.0) for c in clv_results)
+            )
             avg_pred = float(total_pred / float(max(len(clv_results), 1)))
             result_json = {
                 "analysis_type": "clv",
@@ -492,7 +514,9 @@ async def run_customer_analytics(
                         refs.append(
                             store.write_table(
                                 name="RFM Segment Summary",
-                                df=pd.DataFrame(seg_rows).sort_values("count", ascending=False).reset_index(drop=True),
+                                df=pd.DataFrame(seg_rows)
+                                .sort_values("count", ascending=False)
+                                .reset_index(drop=True),
                                 dataset_id=request.dataset_id,
                                 dataset_version=dataset_version,
                                 operator_name=op_name,
@@ -570,38 +594,38 @@ async def run_customer_analytics(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"Customer analytics error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/forecast")
 async def run_forecast(
     request: ForecastRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Run time series forecasting."""
     try:
         from app.ml.forecasting import ForecastMethod
-        
+
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.forecasting import get_forecast_engine
+
         engine = get_forecast_engine()
-        
+
         result = engine.forecast(
             df,
             date_col=request.date_column,
             value_col=request.value_column,
             periods=request.periods,
-            method=ForecastMethod(request.method)
+            method=ForecastMethod(request.method),
         )
         result_json = to_jsonable(result.to_dict())
         artifacts: list[dict[str, Any]] = []
@@ -673,37 +697,37 @@ async def run_forecast(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"Forecast error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/anomaly-detection")
 async def detect_anomalies(
     request: AnomalyDetectionRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Detect anomalies in data."""
     try:
         from app.ml.anomaly_detection import AnomalyMethod
-        
+
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.anomaly_detection import get_anomaly_detection_engine
+
         engine = get_anomaly_detection_engine()
-        
+
         result = engine.detect(
             df,
             columns=request.columns,
             method=AnomalyMethod(request.method),
-            contamination=request.contamination
+            contamination=request.contamination,
         )
         result_json = to_jsonable(result.to_dict())
         artifacts: list[dict[str, Any]] = []
@@ -773,32 +797,30 @@ async def detect_anomalies(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"Anomaly detection error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/ab-test")
 async def analyze_ab_test(
     request: ABTestRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS))
+    user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     """Analyze A/B test results."""
     try:
         from app.ml.ab_testing import get_ab_testing_engine
+
         engine = get_ab_testing_engine()
-        
+
         if request.method == "bayesian":
             result = engine.bayesian_test(
                 control_conversions=request.control_conversions,
                 control_total=request.control_total,
                 treatment_conversions=request.treatment_conversions,
-                treatment_total=request.treatment_total
+                treatment_total=request.treatment_total,
             )
         else:
             result = engine.frequentist_test(
@@ -806,7 +828,7 @@ async def analyze_ab_test(
                 control_total=request.control_total,
                 treatment_conversions=request.treatment_conversions,
                 treatment_total=request.treatment_total,
-                alpha=request.alpha
+                alpha=request.alpha,
             )
 
         result_json = to_jsonable(result.to_dict())
@@ -864,30 +886,30 @@ async def analyze_ab_test(
             "result": result_json,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"A/B test error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/profile")
 async def profile_data(
     request: DataProfileRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.READ_DATA))
+    user: AuthUser = Depends(require_permission(Permission.READ_DATA)),
 ):
     """Generate data profile."""
     try:
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.data_profiling import get_data_profiling_engine
+
         engine = get_data_profiling_engine()
-        
+
         profile = engine.profile(df, name=request.dataset_id)
         profile_json = to_jsonable(profile.to_dict())
         artifacts: list[dict[str, Any]] = []
@@ -938,37 +960,37 @@ async def profile_data(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"Data profiling error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/bi-metrics")
 async def calculate_bi_metrics(
     request: BIMetricsRequest,
     db: AsyncSession = Depends(get_db_session),
-    user: AuthUser = Depends(require_permission(Permission.READ_DATA))
+    user: AuthUser = Depends(require_permission(Permission.READ_DATA)),
 ):
     """Calculate business intelligence metrics."""
     try:
         loader = DatasetLoaderService(db)
-        loaded = await loader.load_dataset(request.dataset_id, owner_id=user.user_id, sample_rows=200_000)
+        loaded = await loader.load_dataset(
+            request.dataset_id, owner_id=user.user_id, sample_rows=200_000
+        )
         df = loaded.df
         dataset_version = loaded.version_hash
         from app.ml.bi_metrics import get_bi_metrics_engine
+
         engine = get_bi_metrics_engine()
-        
+
         metrics = engine.calculate_core_metrics(
             df,
             revenue_col=request.revenue_column,
             user_col=request.user_column,
-            date_col=request.date_column
+            date_col=request.date_column,
         )
-        
+
         result = {name: m.to_dict() for name, m in metrics.items()}
 
         artifacts: list[dict[str, Any]] = []
@@ -993,7 +1015,11 @@ async def calculate_bi_metrics(
                             name=str(metric.get("name") or name),
                             value=float(value),
                             unit=str(metric.get("unit") or ""),
-                            details={k: v for k, v in metric.items() if k not in {"name", "value", "unit"}},
+                            details={
+                                k: v
+                                for k, v in metric.items()
+                                if k not in {"name", "value", "unit"}
+                            },
                             dataset_id=request.dataset_id,
                             dataset_version=dataset_version,
                             operator_name=op_name,
@@ -1026,13 +1052,10 @@ async def calculate_bi_metrics(
             "dataset_version": dataset_version,
             "artifacts": artifacts,
         }
-        
+
     except Exception as e:
         logger.error(f"BI metrics error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.get("/sample-size")
@@ -1041,26 +1064,19 @@ async def calculate_sample_size(
     mde: float = 0.05,
     alpha: float = 0.05,
     power: float = 0.8,
-    user: AuthUser = Depends(get_current_user)
+    user: AuthUser = Depends(get_current_user),
 ):
     """Calculate required sample size for A/B test."""
     from app.ml.ab_testing import get_ab_testing_engine
+
     engine = get_ab_testing_engine()
-    
+
     sample_size = engine.sample_size_calculator.calculate(
-        baseline_rate=baseline_rate,
-        mde=mde,
-        alpha=alpha,
-        power=power
+        baseline_rate=baseline_rate, mde=mde, alpha=alpha, power=power
     )
-    
+
     return {
         "required_sample_size_per_variant": sample_size,
         "total_sample_size": sample_size * 2,
-        "parameters": {
-            "baseline_rate": baseline_rate,
-            "mde": mde,
-            "alpha": alpha,
-            "power": power
-        }
+        "parameters": {"baseline_rate": baseline_rate, "mde": mde, "alpha": alpha, "power": power},
     }

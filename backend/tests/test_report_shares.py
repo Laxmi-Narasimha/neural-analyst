@@ -6,11 +6,11 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from app.compute.artifacts import ArtifactStore
 from app.core.config import settings
 from app.main import create_application
-from app.services.database import db_manager
-from app.compute.artifacts import ArtifactStore
 from app.services.artifact_index import ArtifactIndexService
+from app.services.database import db_manager
 
 
 @pytest_asyncio.fixture(scope="module")
@@ -43,11 +43,18 @@ async def share_client(tmp_path_factory):
 
                 r = await client.post(
                     "/api/v1/auth/register",
-                    json={"email": email, "password": password, "role": "analyst", "full_name": "Share Tester"},
+                    json={
+                        "email": email,
+                        "password": password,
+                        "role": "analyst",
+                        "full_name": "Share Tester",
+                    },
                 )
                 assert r.status_code in {200, 201, 400}
 
-                login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+                login = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
                 assert login.status_code == 200, login.text
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
@@ -82,7 +89,9 @@ async def test_report_share_create_and_public_fetch(share_client):
     async with db_manager.session() as session:
         await ArtifactIndexService(session).index_many(owner_id=user_id, refs=[ref])
 
-    created = await client.post(f"/api/v1/shares/reports/{ref.artifact_id}", headers=headers, json={})
+    created = await client.post(
+        f"/api/v1/shares/reports/{ref.artifact_id}", headers=headers, json={}
+    )
     assert created.status_code == 200, created.text
     data = created.json()["data"]
     token = str(data["share_token"])
@@ -100,4 +109,3 @@ async def test_report_share_invalid_token_404(share_client):
     client, _headers, _user_id = share_client
     res = await client.get("/api/v1/public/reports/not-a-real-token")
     assert res.status_code == 404
-

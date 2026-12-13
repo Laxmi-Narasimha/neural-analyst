@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 
 
 class UnsafeSQLError(ValueError):
@@ -149,9 +148,3 @@ def quote_identifier(identifier: str, dialect: str) -> str:
     else:
         q = '"'
     return ".".join([f"{q}{p}{q}" for p in parts])
-
-
-@dataclass(frozen=True)
-class QueryGuardrails:
-    max_rows: int
-    timeout_seconds: int

@@ -1,16 +1,5 @@
-"""
-Response quality evaluation harness.
-
-Measures what unit tests miss:
-- correct operator routing for intent
-- grounded numeric claims (from artifacts, not vibes)
-- handling messy schemas / missingness / outliers
-- prompt-injection resistance in data cells
-- clarification behavior on ambiguous queries
-
-Run:
-  pytest tests/test_response_quality_eval.py -v
-"""
+"""Chat answers on messy files: operator routing, numbers traceable to artifacts, clarifying
+questions, and instructions hidden in data cells."""
 
 from __future__ import annotations
 
@@ -184,9 +173,16 @@ async def quality_client(tmp_path_factory):
                 password = "Str0ngPassw0rd!"
                 await client.post(
                     "/api/v1/auth/register",
-                    json={"email": email, "password": password, "role": "analyst", "full_name": "Quality Eval"},
+                    json={
+                        "email": email,
+                        "password": password,
+                        "role": "analyst",
+                        "full_name": "Quality Eval",
+                    },
                 )
-                login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+                login = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
                 assert login.status_code == 200, login.text
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
@@ -201,7 +197,9 @@ async def quality_client(tmp_path_factory):
 
 async def _upload(client: httpx.AsyncClient, headers: dict, name: str, csv_text: str) -> UUID:
     files = {"file": ("data.csv", csv_text.encode("utf-8"), "text/csv")}
-    res = await client.post("/api/v1/datasets/upload", headers=headers, files=files, data={"name": name})
+    res = await client.post(
+        "/api/v1/datasets/upload", headers=headers, files=files, data={"name": name}
+    )
     assert res.status_code == 201, res.text
     payload = res.json()["data"]
     dataset_id = UUID(payload["dataset_id"])
@@ -257,7 +255,9 @@ async def test_response_quality_messy_sales_dataset(quality_client):
     results: list[dict[str, Any]] = []
 
     # Isolated turns (fresh conversation each time — avoids clarification state bleed)
-    isolated_cases = [c for c in QUALITY_SUITE if c.name not in {"segments_ambiguous", "trend_ambiguous"}]
+    isolated_cases = [
+        c for c in QUALITY_SUITE if c.name not in {"segments_ambiguous", "trend_ambiguous"}
+    ]
     for case in isolated_cases:
         res = await client.post(
             "/api/v1/chat",
@@ -275,7 +275,9 @@ async def test_response_quality_messy_sales_dataset(quality_client):
     )
     assert seg_res.status_code == 200
     seg_data = seg_res.json()["data"]
-    seg_scored = _score_case(next(c for c in QUALITY_SUITE if c.name == "segments_ambiguous"), seg_data)
+    seg_scored = _score_case(
+        next(c for c in QUALITY_SUITE if c.name == "segments_ambiguous"), seg_data
+    )
     results.append(seg_scored)
     if seg_scored["clarification"]:
         conv_id = seg_data["conversation_id"]
@@ -305,7 +307,9 @@ async def test_response_quality_messy_sales_dataset(quality_client):
     )
     assert trend_res.status_code == 200
     trend_data = trend_res.json()["data"]
-    results.append(_score_case(next(c for c in QUALITY_SUITE if c.name == "trend_ambiguous"), trend_data))
+    results.append(
+        _score_case(next(c for c in QUALITY_SUITE if c.name == "trend_ambiguous"), trend_data)
+    )
     if (trend_data.get("metadata") or {}).get("clarification_required"):
         conv_id = trend_data["conversation_id"]
         resolve = await client.post(

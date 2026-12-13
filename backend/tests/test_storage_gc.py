@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -46,7 +45,9 @@ async def gc_context(tmp_path_factory):
         version_path.write_text("parquet", encoding="utf-8")
         artifact_manifest = artifacts_dir / "manifest.json"
         artifact_data = artifacts_dir / "report.md"
-        artifact_manifest.write_text('{"data_path": "%s"}' % artifact_data.as_posix(), encoding="utf-8")
+        artifact_manifest.write_text(
+            '{"data_path": "%s"}' % artifact_data.as_posix(), encoding="utf-8"
+        )
         artifact_data.write_text("# Report", encoding="utf-8")
 
         async with db_manager.session() as session:

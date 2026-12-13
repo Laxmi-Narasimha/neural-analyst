@@ -10,11 +10,19 @@ from __future__ import annotations
 
 import difflib
 import re
-from datetime import date
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Optional
 
-from app.planning.catalog import ANY, CATALOG, NUMERIC, NUMERIC_AGGREGATIONS, OperatorSpec, Param, column_kind
+from app.planning.catalog import (
+    ANY,
+    CATALOG,
+    NUMERIC,
+    NUMERIC_AGGREGATIONS,
+    OperatorSpec,
+    Param,
+    column_kind,
+)
 
 MAX_STEPS = 4
 
@@ -33,7 +41,9 @@ class ColumnInfo:
     identifier: bool = False
 
 
-_ID_NAME = re.compile(r"(?:^|[^a-z])(?:id|ids|#|no|nbr|num|number|code|key|uuid|guid|sku)(?:[^a-z]|$)|id$", re.I)
+_ID_NAME = re.compile(
+    r"(?:^|[^a-z])(?:id|ids|#|no|nbr|num|number|code|key|uuid|guid|sku)(?:[^a-z]|$)|id$", re.I
+)
 
 
 def is_identifier(c: dict[str, Any]) -> bool:
@@ -78,7 +88,10 @@ def canonical_value(col: ColumnInfo, value: Any) -> tuple[Any, Optional[str], Op
     if text.casefold() in folded:
         return folded[text.casefold()], None, None
     close = difflib.get_close_matches(text.casefold(), list(folded), n=2, cutoff=0.75)
-    if close and (len(close) == 1 or _similarity(text.casefold(), close[0]) - _similarity(text.casefold(), close[1]) > 0.1):
+    if close and (
+        len(close) == 1
+        or _similarity(text.casefold(), close[0]) - _similarity(text.casefold(), close[1]) > 0.1
+    ):
         chosen = folded[close[0]]
         return chosen, f"Read '{text}' as {col.name} = '{chosen}'.", None
     shown = ", ".join(col.values[:20]) + (" ..." if len(col.values) > 20 else "")
@@ -129,7 +142,9 @@ class SchemaView:
         return [c.name for c in self.columns]
 
 
-def _check_param(spec: OperatorSpec, p: Param, value: Any, schema: SchemaView, result: ValidationResult) -> Any:
+def _check_param(
+    spec: OperatorSpec, p: Param, value: Any, schema: SchemaView, result: ValidationResult
+) -> Any:
     label = f"{spec.name}.{p.name}"
     if p.kind == "column":
         col = schema.resolve(value)
@@ -137,11 +152,15 @@ def _check_param(spec: OperatorSpec, p: Param, value: Any, schema: SchemaView, r
             result.issues.append(f"{label}: column '{value}' does not exist")
             return None
         if col.sensitive:
-            result.issues.append(f"{label}: column '{col.name}' is marked sensitive and cannot be analysed")
+            result.issues.append(
+                f"{label}: column '{col.name}' is marked sensitive and cannot be analysed"
+            )
             return None
         if ANY not in p.column_types and col.kind not in p.column_types and col.kind != ANY:
             wanted = " or ".join(p.column_types)
-            result.issues.append(f"{label}: column '{col.name}' is {col.kind}, but this needs a {wanted} column")
+            result.issues.append(
+                f"{label}: column '{col.name}' is {col.kind}, but this needs a {wanted} column"
+            )
             return None
         if col.name != str(value):
             result.notes.append(f"Read '{value}' as column '{col.name}'.")
@@ -239,18 +258,25 @@ def validate_plan(steps: Any, schema: dict[str, Any] | None) -> ValidationResult
                 if col is None:
                     result.issues.append(f"measure_aggregate: {agg} needs a numeric value_column")
                 elif col.kind != NUMERIC:
-                    result.issues.append(f"measure_aggregate: {agg} needs a numeric column, but '{col.name}' is {col.kind}")
+                    result.issues.append(
+                        f"measure_aggregate: {agg} needs a numeric column, but '{col.name}' is {col.kind}"
+                    )
                 elif col.identifier:
-                    result.issues.append(f"measure_aggregate: '{col.name}' is an identifier; aggregate a measure instead")
+                    result.issues.append(
+                        f"measure_aggregate: '{col.name}' is an identifier; aggregate a measure instead"
+                    )
             elif agg == "count":
                 params.pop("value_column", None)
             elif agg == "distinct_count" and col is None:
-                result.issues.append("measure_aggregate: distinct_count needs the column whose distinct values are counted")
+                result.issues.append(
+                    "measure_aggregate: distinct_count needs the column whose distinct values are counted"
+                )
         if op == "segment_summary" and params.get("value_column"):
             col = view.resolve(params["value_column"])
             if col is not None and col.identifier:
                 result.issues.append(
-                    f"segment_summary: '{col.name}' is an identifier, not a measure; omit value_column to rank by count")
+                    f"segment_summary: '{col.name}' is an identifier, not a measure; omit value_column to rank by count"
+                )
         if op == "rate" and params.get("column") and "positive_value" in params:
             col = view.resolve(params["column"])
             if col is not None:
@@ -261,28 +287,54 @@ def validate_plan(steps: Any, schema: dict[str, Any] | None) -> ValidationResult
                     params["positive_value"] = bound
                     if note:
                         result.notes.append(note)
-        if op == "ratio" and params.get("numerator_column") and params.get("numerator_column") == params.get("denominator_column") \
-                and not params.get("subtract_column"):
-            result.issues.append("ratio: numerator and denominator are the same column, so the ratio is always 1")
+        if (
+            op == "ratio"
+            and params.get("numerator_column")
+            and params.get("numerator_column") == params.get("denominator_column")
+            and not params.get("subtract_column")
+        ):
+            result.issues.append(
+                "ratio: numerator and denominator are the same column, so the ratio is always 1"
+            )
         if op == "period_compare":
             if params.get("aggregation", "sum") != "count" and not params.get("value_column"):
-                result.issues.append("period_compare: give value_column, or aggregation 'count' to compare row counts")
+                result.issues.append(
+                    "period_compare: give value_column, or aggregation 'count' to compare row counts"
+                )
             if params.get("aggregation") == "count":
                 params.pop("value_column", None)
             keys = ("current_start", "current_end", "previous_start", "previous_end")
             if all(params.get(k) for k in keys):
                 cs, ce, ps, pe = (params[k] for k in keys)
                 if cs >= ce or ps >= pe:
-                    result.issues.append("period_compare: each period must start before it ends (ends are exclusive)")
+                    result.issues.append(
+                        "period_compare: each period must start before it ends (ends are exclusive)"
+                    )
                 elif max(cs, ps) < min(ce, pe):
                     result.issues.append("period_compare: the two periods overlap")
-        if op == "rate" and params.get("group_by") and params.get("group_by") == params.get("column"):
+        if (
+            op == "rate"
+            and params.get("group_by")
+            and params.get("group_by") == params.get("column")
+        ):
             result.issues.append("rate: group_by cannot be the outcome column")
-        if op == "segment_summary" and params.get("sort_by", "count") != "count" and "value_column" not in params:
+        if (
+            op == "segment_summary"
+            and params.get("sort_by", "count") != "count"
+            and "value_column" not in params
+        ):
             result.issues.append("segment_summary: ranking by a value needs value_column")
-        if op == "relationship_explain" and params.get("column_a") and params.get("column_a") == params.get("column_b"):
+        if (
+            op == "relationship_explain"
+            and params.get("column_a")
+            and params.get("column_a") == params.get("column_b")
+        ):
             result.issues.append("relationship_explain: column_a and column_b must differ")
-        if op == "measure_aggregate" and params.get("group_by") and params.get("group_by") == params.get("value_column"):
+        if (
+            op == "measure_aggregate"
+            and params.get("group_by")
+            and params.get("group_by") == params.get("value_column")
+        ):
             result.issues.append("measure_aggregate: group_by cannot be the measured column")
         result.steps.append({"operator": op, "params": params})
 
@@ -378,7 +430,9 @@ def validate_filters(
             return None
         if op in _ORDER_OPS:
             if col.kind != NUMERIC:
-                issues.append(f"'{op}' comparison on '{col.name}' needs a numeric column (use a date range for dates)")
+                issues.append(
+                    f"'{op}' comparison on '{col.name}' needs a numeric column (use a date range for dates)"
+                )
                 return None
             try:
                 value = float(value)
@@ -389,7 +443,9 @@ def validate_filters(
             value = bind(value)
         return {"column": col.name, "op": op, "value": value}
 
-    cleaned = [c for c in (check(f) for f in (filters or [])) if c] if isinstance(filters, list) else []
+    cleaned = (
+        [c for c in (check(f) for f in (filters or [])) if c] if isinstance(filters, list) else []
+    )
     if not isinstance(filters, list) and filters not in (None, []):
         issues.append("filters must be a list")
     if leaves > MAX_FILTER_LEAVES:

@@ -51,7 +51,9 @@ def _norm(value: Any) -> str:
     return str(value).strip().casefold()
 
 
-def realised_performance(bundle: Any, df: pd.DataFrame, preds: list[Any]) -> Optional[dict[str, Any]]:
+def realised_performance(
+    bundle: Any, df: pd.DataFrame, preds: list[Any]
+) -> Optional[dict[str, Any]]:
     target = bundle.target_column
     if target not in df.columns:
         return None
@@ -65,17 +67,23 @@ def realised_performance(bundle: Any, df: pd.DataFrame, preds: list[Any]) -> Opt
         p = np.asarray([_norm(x) for x in np.asarray(preds, dtype=object)[known]])
         labels = sorted(set(a) | set(p))
         recalls = [float((p[a == c] == c).mean()) for c in labels if (a == c).any()]
-        return {"rows_with_outcome": int(known.sum()), "accuracy": round(float((a == p).mean()), 4),
-                "balanced_accuracy": round(float(np.mean(recalls)), 4),
-                "held_out_accuracy_at_training": held_out.get("accuracy"),
-                "held_out_balanced_accuracy_at_training": held_out.get("balanced_accuracy")}
+        return {
+            "rows_with_outcome": int(known.sum()),
+            "accuracy": round(float((a == p).mean()), 4),
+            "balanced_accuracy": round(float(np.mean(recalls)), 4),
+            "held_out_accuracy_at_training": held_out.get("accuracy"),
+            "held_out_balanced_accuracy_at_training": held_out.get("balanced_accuracy"),
+        }
     a = pd.to_numeric(actual[known], errors="coerce").to_numpy(dtype=float)
     p = np.asarray(preds, dtype=float)[known]
     ok = np.isfinite(a)
     if ok.sum() < 10:
         return None
-    return {"rows_with_outcome": int(ok.sum()), "mae": round(float(np.abs(a[ok] - p[ok]).mean()), 4),
-            "held_out_mae_at_training": held_out.get("mae")}
+    return {
+        "rows_with_outcome": int(ok.sum()),
+        "mae": round(float(np.abs(a[ok] - p[ok]).mean()), 4),
+        "held_out_mae_at_training": held_out.get("mae"),
+    }
 
 
 def missing_inputs(bundle: Any, columns: Any) -> tuple[list[str], list[str]]:
@@ -92,7 +100,9 @@ def score_frame(bundle: Any, df: pd.DataFrame) -> ScoredFrame:
     from app.ml.tabular_pipeline import ModelBundle
 
     if not isinstance(bundle, ModelBundle):
-        raise ValueError("This model was saved without its preprocessing; retrain it to score files")
+        raise ValueError(
+            "This model was saved without its preprocessing; retrain it to score files"
+        )
     if df.empty:
         raise ValueError("The file has no rows to score")
     needed, missing = missing_inputs(bundle, df.columns)
@@ -119,12 +129,17 @@ def score_frame(bundle: Any, df: pd.DataFrame) -> ScoredFrame:
         prediction_summary: dict[str, Any] = {"counts": {str(k): int(v) for k, v in counts.items()}}
     else:
         vals = np.asarray(preds, dtype=float)
-        prediction_summary = {"mean": float(np.nanmean(vals)), "min": float(np.nanmin(vals)),
-                              "max": float(np.nanmax(vals))}
+        prediction_summary = {
+            "mean": float(np.nanmean(vals)),
+            "min": float(np.nanmin(vals)),
+            "max": float(np.nanmax(vals)),
+        }
 
     drift = bundle.drift_report(df)
     if drift is None:
-        warnings.append("This model was trained before drift references were stored; retrain it to get a drift check.")
+        warnings.append(
+            "This model was trained before drift references were stored; retrain it to get a drift check."
+        )
     elif drift["verdict"] != "stable":
         warnings.append(drift["message"])
     return ScoredFrame(
@@ -132,19 +147,28 @@ def score_frame(bundle: Any, df: pd.DataFrame) -> ScoredFrame:
         prediction_column=pred_col,
         prediction_summary=prediction_summary,
         drift=drift,
-        prediction_shift=prediction_shift(getattr(bundle, "prediction_reference", None), preds, proba, bundle.classes),
+        prediction_shift=prediction_shift(
+            getattr(bundle, "prediction_reference", None), preds, proba, bundle.classes
+        ),
         realised=realised_performance(bundle, df, preds),
         warnings=warnings,
     )
 
 
-def training_overlap_warning(tags: dict[str, Any] | None, *, dataset_id: Any, dataset_version: Any,
-                             realised: Optional[dict[str, Any]]) -> Optional[str]:
+def training_overlap_warning(
+    tags: dict[str, Any] | None,
+    *,
+    dataset_id: Any,
+    dataset_version: Any,
+    realised: Optional[dict[str, Any]],
+) -> Optional[str]:
     """Warn when the scored rows may include the model's own training rows."""
     tags = tags or {}
     if not realised or str(tags.get("dataset_id") or "") != str(dataset_id):
         return None
     same = str(tags.get("dataset_version") or "") == str(dataset_version or "")
     which = "the same version of the dataset" if same else "an earlier version of this dataset"
-    return (f"The model was trained on {which}, so many scored rows were seen in training and the accuracy "
-            "on them is optimistic. The held-out figure from training is the honest one.")
+    return (
+        f"The model was trained on {which}, so many scored rows were seen in training and the accuracy "
+        "on them is optimistic. The held-out figure from training is the honest one."
+    )

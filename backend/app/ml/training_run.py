@@ -13,7 +13,7 @@ from typing import Any, Optional
 import pandas as pd
 
 from app.ml.auto_ml_engine import (
-    AdvancedAutoMLEngine,
+    AutoMLEngine,
     MLTask,
     ModelStatus,
     ModelTrainingResult,
@@ -29,7 +29,13 @@ def map_task(task: Optional[str]) -> Optional[MLTask]:
     if not task:
         return None
     t = str(task).strip().lower()
-    if t in {"classification", "binary_classification", "binary", "multiclass_classification", "multiclass"}:
+    if t in {
+        "classification",
+        "binary_classification",
+        "binary",
+        "multiclass_classification",
+        "multiclass",
+    }:
         # The engine settles binary vs multiclass from the number of classes.
         return MLTask.BINARY_CLASSIFICATION
     if t == "regression":
@@ -39,7 +45,7 @@ def map_task(task: Optional[str]) -> Optional[MLTask]:
 
 @dataclass
 class TrainingRun:
-    engine: AdvancedAutoMLEngine
+    engine: AutoMLEngine
     results: list[ModelTrainingResult]
     best: ModelTrainingResult
     registered_name: str
@@ -104,7 +110,9 @@ class TrainingRun:
                 "error_by_segment": self.report.get("error_by_segment"),
                 "rows_used": self.report.get("rows_used"),
                 "rows_dropped_missing_target": self.report.get("rows_dropped_missing_target"),
-                "warnings": list(dict.fromkeys(self.notes + list(self.report.get("warnings") or []))),
+                "warnings": list(
+                    dict.fromkeys(self.notes + list(self.report.get("warnings") or []))
+                ),
                 "models": self.model_rows(),
             }
         )
@@ -136,7 +144,7 @@ def run_training(
         raise ValueError("Training needs a signed-in owner to keep the model under")
     if target_column not in df.columns:
         raise ValueError(f"Target column '{target_column}' not found")
-    df, target_column, time_column, exclude_columns, _ = AdvancedAutoMLEngine._normalise_frame(
+    df, target_column, time_column, exclude_columns, _ = AutoMLEngine._normalise_frame(
         df, target_column, time_column, exclude_columns
     )
     if test_start and str(split or "").strip().lower() in {"random", "random_split", "shuffle"}:
@@ -150,7 +158,9 @@ def run_training(
         except (ValueError, TypeError):
             raise ValueError(f"'{test_start}' is not a date") from None
         if chosen_time is None:
-            raise ValueError("A test start date needs a date column to order rows by; none was found")
+            raise ValueError(
+                "A test start date needs a date column to order rows by; none was found"
+            )
     # Who chose the prediction moment matters: an inferred one is a guess the user should confirm.
     time_source = "user" if time_column else ("inferred" if chosen_time else None)
     if time_source == "inferred":
@@ -161,7 +171,7 @@ def run_training(
     strategy = optimization_strategy
     if strategy is None:
         strategy = OptimizationStrategy.BAYESIAN if optimize else OptimizationStrategy.NONE
-    engine = AdvancedAutoMLEngine(
+    engine = AutoMLEngine(
         optimization_strategy=strategy,
         optimization_trials=max(1, int(optimization_trials)),
         optimization_timeout=int(optimization_timeout),

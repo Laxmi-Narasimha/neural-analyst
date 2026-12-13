@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - API Schemas
-# Pydantic schemas for API request/response validation with full typing
+"""Request and response models."""
 
 from __future__ import annotations
 
@@ -8,18 +7,14 @@ from enum import Enum
 from typing import Any, Generic, Optional, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
-
-
-# ============================================================================
-# Generic Response Schemas
-# ============================================================================
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 DataT = TypeVar("DataT")
 
 
 class ResponseStatus(str, Enum):
     """API response status."""
+
     SUCCESS = "success"
     ERROR = "error"
     PARTIAL = "partial"
@@ -27,7 +22,7 @@ class ResponseStatus(str, Enum):
 
 class PaginationMeta(BaseModel):
     """Pagination metadata."""
-    
+
     total: int = Field(..., description="Total number of items")
     page: int = Field(..., ge=1, description="Current page number")
     page_size: int = Field(..., ge=1, le=100, description="Items per page")
@@ -39,94 +34,51 @@ class PaginationMeta(BaseModel):
 class APIResponse(BaseModel, Generic[DataT]):
     """
     Standard API response wrapper.
-    
+
     Provides consistent response structure across all endpoints.
     """
-    
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     status: ResponseStatus = ResponseStatus.SUCCESS
     message: Optional[str] = None
     data: Optional[DataT] = None
     errors: Optional[list[dict[str, Any]]] = None
     meta: Optional[dict[str, Any]] = None
-    
+
     @classmethod
     def success(
-        cls,
-        data: DataT,
-        message: Optional[str] = None,
-        meta: Optional[dict[str, Any]] = None
+        cls, data: DataT, message: Optional[str] = None, meta: Optional[dict[str, Any]] = None
     ) -> "APIResponse[DataT]":
         """Create success response."""
-        return cls(
-            status=ResponseStatus.SUCCESS,
-            data=data,
-            message=message,
-            meta=meta
-        )
-    
+        return cls(status=ResponseStatus.SUCCESS, data=data, message=message, meta=meta)
+
     @classmethod
     def error(
-        cls,
-        message: str,
-        errors: Optional[list[dict[str, Any]]] = None
+        cls, message: str, errors: Optional[list[dict[str, Any]]] = None
     ) -> "APIResponse[None]":
         """Create error response."""
-        return cls(
-            status=ResponseStatus.ERROR,
-            message=message,
-            errors=errors
-        )
+        return cls(status=ResponseStatus.ERROR, message=message, errors=errors)
 
 
 class PaginatedResponse(APIResponse[list[DataT]], Generic[DataT]):
     """Paginated API response."""
-    
+
     pagination: Optional[PaginationMeta] = None
 
 
-# ============================================================================
-# User Schemas
-# ============================================================================
-
 class UserBase(BaseModel):
     """Base user schema."""
-    
+
     email: EmailStr = Field(..., description="User email address")
     full_name: str = Field(..., min_length=1, max_length=255, description="Full name")
 
 
-class UserCreate(UserBase):
-    """Schema for creating a new user."""
-    
-    password: str = Field(..., min_length=8, max_length=128, description="Password")
-    
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, v: str) -> str:
-        """Validate password strength."""
-        if not any(c.isupper() for c in v):
-            raise ValueError("Password must contain at least one uppercase letter")
-        if not any(c.islower() for c in v):
-            raise ValueError("Password must contain at least one lowercase letter")
-        if not any(c.isdigit() for c in v):
-            raise ValueError("Password must contain at least one digit")
-        return v
-
-
-class UserUpdate(BaseModel):
-    """Schema for updating user."""
-    
-    full_name: Optional[str] = Field(None, min_length=1, max_length=255)
-    settings: Optional[dict[str, Any]] = None
-
-
 class UserResponse(UserBase):
     """Schema for user response."""
-    
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: UUID
     is_active: bool
     is_verified: bool
@@ -134,13 +86,9 @@ class UserResponse(UserBase):
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
-# ============================================================================
-# Authentication Schemas
-# ============================================================================
-
 class TokenResponse(BaseModel):
     """Schema for authentication token response."""
-    
+
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
@@ -149,23 +97,14 @@ class TokenResponse(BaseModel):
 
 class LoginRequest(BaseModel):
     """Schema for login request."""
-    
+
     email: EmailStr
     password: str
 
 
-class RefreshTokenRequest(BaseModel):
-    """Schema for token refresh request."""
-    
-    refresh_token: str
-
-
-# ============================================================================
-# Dataset Schemas
-# ============================================================================
-
 class DatasetStatus(str, Enum):
     """Dataset processing status."""
+
     PENDING = "pending"
     PROCESSING = "processing"
     READY = "ready"
@@ -175,7 +114,7 @@ class DatasetStatus(str, Enum):
 
 class ColumnInfo(BaseModel):
     """Schema for column information."""
-    
+
     name: str
     original_name: str
     position: int
@@ -187,17 +126,9 @@ class ColumnInfo(BaseModel):
     statistics: dict[str, Any] = Field(default_factory=dict)
 
 
-class DatasetCreate(BaseModel):
-    """Schema for dataset creation metadata."""
-    
-    name: str = Field(..., min_length=1, max_length=255)
-    description: Optional[str] = Field(None, max_length=2000)
-    tags: list[str] = Field(default_factory=list, max_length=20)
-
-
 class DatasetUpdate(BaseModel):
     """Schema for updating dataset."""
-    
+
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     description: Optional[str] = Field(None, max_length=2000)
     tags: Optional[list[str]] = Field(None, max_length=20)
@@ -205,9 +136,9 @@ class DatasetUpdate(BaseModel):
 
 class DatasetResponse(BaseModel):
     """Schema for dataset response."""
-    
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: UUID
     name: str
     description: Optional[str]
@@ -226,8 +157,9 @@ class DatasetResponse(BaseModel):
 
 class DatasetDetailResponse(DatasetResponse):
     """Detailed dataset response with columns and metadata."""
+
     starter_questions: list[str] = Field(default_factory=list)
-    
+
     columns: list[ColumnInfo] = Field(default_factory=list)
     schema_info: dict[str, Any] = Field(default_factory=dict)
     quality_report: dict[str, Any] = Field(default_factory=dict)
@@ -236,7 +168,7 @@ class DatasetDetailResponse(DatasetResponse):
 
 class DatasetUploadResponse(BaseModel):
     """Response after file upload."""
-    
+
     dataset_id: UUID
     job_id: Optional[UUID] = None
     filename: str
@@ -244,10 +176,6 @@ class DatasetUploadResponse(BaseModel):
     status: DatasetStatus
     message: str
 
-
-# ============================================================================
-# Dataset Versioning / Transformations
-# ============================================================================
 
 class DatasetVersionResponse(BaseModel):
     """Immutable dataset version record (file + metadata snapshot)."""
@@ -345,10 +273,6 @@ class DatasetTransformSuggestResponse(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
 
-# ============================================================================
-# Dataset SQL Query (Uploaded Datasets)
-# ============================================================================
-
 class DatasetQueryRequest(BaseModel):
     """Execute a read-only SQL query against an uploaded dataset (server-side, guarded)."""
 
@@ -365,10 +289,6 @@ class DatasetQueryResponse(BaseModel):
     execution_time_ms: float = 0.0
     artifact: ArtifactResponse
 
-
-# ============================================================================
-# Job Schemas
-# ============================================================================
 
 class JobType(str, Enum):
     """Types of background jobs."""
@@ -414,10 +334,6 @@ class JobResponse(BaseModel):
     updated_at: datetime
 
 
-# ============================================================================
-# Artifact Schemas
-# ============================================================================
-
 class ArtifactType(str, Enum):
     """Compute artifact types."""
 
@@ -461,7 +377,9 @@ class ArtifactRowsResponse(BaseModel):
 class ReportShareCreateRequest(BaseModel):
     """Create a share link for a report artifact (token returned once)."""
 
-    expires_days: Optional[int] = Field(default=None, ge=1, le=3650, description="Optional expiration in days")
+    expires_days: Optional[int] = Field(
+        default=None, ge=1, le=3650, description="Optional expiration in days"
+    )
 
 
 class ReportShareResponse(BaseModel):
@@ -527,12 +445,9 @@ class CachePruneResponse(BaseModel):
     deleted_bytes: int = 0
 
 
-# ============================================================================
-# Analysis Schemas
-# ============================================================================
-
 class AnalysisType(str, Enum):
     """Types of analysis."""
+
     EDA = "eda"
     STATISTICAL = "statistical"
     ML_CLASSIFICATION = "ml_classification"
@@ -546,6 +461,7 @@ class AnalysisType(str, Enum):
 
 class AnalysisStatus(str, Enum):
     """Analysis job status."""
+
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -555,7 +471,7 @@ class AnalysisStatus(str, Enum):
 
 class AnalysisCreate(BaseModel):
     """Schema for creating analysis."""
-    
+
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = Field(None, max_length=2000)
     dataset_id: UUID
@@ -565,9 +481,9 @@ class AnalysisCreate(BaseModel):
 
 class AnalysisResponse(BaseModel):
     """Schema for analysis response."""
-    
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: UUID
     name: str
     description: Optional[str]
@@ -584,7 +500,7 @@ class AnalysisResponse(BaseModel):
 
 class AnalysisDetailResponse(AnalysisResponse):
     """Detailed analysis response with results."""
-    
+
     config: dict[str, Any] = Field(default_factory=dict)
     results: dict[str, Any] = Field(default_factory=dict)
     insights: list[dict[str, Any]] = Field(default_factory=list)
@@ -593,26 +509,12 @@ class AnalysisDetailResponse(AnalysisResponse):
     agent_trace: list[dict[str, Any]] = Field(default_factory=list)
 
 
-# ============================================================================
-# Analysis Action Schemas (Data Speaks / One-click actions)
-# ============================================================================
-
 class AnalysisActionKind(str, Enum):
     """Kinds of suggested actions."""
 
     ANALYSIS = "analysis"
     NAVIGATE = "navigate"
     REPORT = "report"
-
-
-class SuggestedAction(BaseModel):
-    """Suggested next action surfaced to the user (evidence-first)."""
-
-    action_id: str = Field(..., min_length=1, max_length=64)
-    kind: AnalysisActionKind = AnalysisActionKind.ANALYSIS
-    title: str = Field(..., min_length=1, max_length=200)
-    detail: Optional[str] = Field(None, max_length=2000)
-    params: dict[str, Any] = Field(default_factory=dict)
 
 
 class AnalysisActionRunRequest(BaseModel):
@@ -639,27 +541,17 @@ class AnalysisActionFeedItem(BaseModel):
     artifacts: list[dict[str, Any]] = Field(default_factory=list)
 
 
-# ============================================================================
-# Chat/Conversation Schemas
-# ============================================================================
-
 class MessageRole(str, Enum):
     """Message roles in conversation."""
+
     USER = "user"
     ASSISTANT = "assistant"
     SYSTEM = "system"
 
 
-class ChatMessage(BaseModel):
-    """Schema for a chat message."""
-    
-    role: MessageRole
-    content: str = Field(..., min_length=1, max_length=32000)
-
-
 class ChatRequest(BaseModel):
     """Schema for chat request."""
-    
+
     message: str = Field(..., min_length=1, max_length=32000)
     conversation_id: Optional[UUID] = None
     dataset_id: Optional[UUID] = None
@@ -668,7 +560,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     """Schema for chat response."""
-    
+
     conversation_id: UUID
     message_id: UUID
     content: str
@@ -682,9 +574,9 @@ class ChatResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     """Schema for conversation response."""
-    
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: UUID
     title: str
     created_at: datetime
@@ -693,12 +585,9 @@ class ConversationResponse(BaseModel):
     active_dataset_id: Optional[UUID] = None
 
 
-# ============================================================================
-# ML Model Schemas
-# ============================================================================
-
 class ModelType(str, Enum):
     """ML model types."""
+
     CLASSIFICATION = "classification"
     REGRESSION = "regression"
     CLUSTERING = "clustering"
@@ -706,86 +595,6 @@ class ModelType(str, Enum):
     ANOMALY_DETECTION = "anomaly_detection"
     NLP = "nlp"
     RECOMMENDATION = "recommendation"
-
-
-class MLModelResponse(BaseModel):
-    """Schema for ML model response."""
-    
-    model_config = ConfigDict(from_attributes=True)
-    
-    id: UUID
-    name: str
-    description: Optional[str]
-    version: str
-    model_type: ModelType
-    algorithm: str
-    framework: str
-    is_deployed: bool
-    training_metrics: dict[str, Any] = Field(default_factory=dict)
-    validation_metrics: dict[str, Any] = Field(default_factory=dict)
-    feature_importance: dict[str, float] = Field(default_factory=dict)
-    created_at: datetime
-
-
-class PredictionRequest(BaseModel):
-    """Schema for prediction request."""
-    
-    model_id: UUID
-    data: list[dict[str, Any]] = Field(..., min_length=1, max_length=10000)
-
-
-class PredictionResponse(BaseModel):
-    """Schema for prediction response."""
-    
-    model_id: UUID
-    predictions: list[Any]
-    probabilities: Optional[list[list[float]]] = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ============================================================================
-# Query/NL2SQL Schemas
-# ============================================================================
-
-class NLQueryRequest(BaseModel):
-    """Schema for natural language query request."""
-    
-    query: str = Field(..., min_length=1, max_length=2000)
-    dataset_id: UUID
-    include_visualization: bool = True
-    include_explanation: bool = True
-
-
-class NLQueryResponse(BaseModel):
-    """Schema for natural language query response."""
-    
-    query: str
-    generated_sql: Optional[str] = None
-    results: Optional[list[dict[str, Any]]] = None
-    row_count: Optional[int] = None
-    columns: Optional[list[str]] = None
-    explanation: Optional[str] = None
-    visualization: Optional[dict[str, Any]] = None
-    suggestions: list[str] = Field(default_factory=list)
-
-
-# ============================================================================
-# Health Check Schemas
-# ============================================================================
-
-class HealthCheckResponse(BaseModel):
-    """Schema for health check response."""
-    
-    status: str = "healthy"
-    version: str
-    environment: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
-    services: dict[str, dict[str, Any]] = Field(default_factory=dict)
-
-
-# ============================================================================
-# Dashboard Schemas
-# ============================================================================
 
 
 class DashboardSummary(BaseModel):

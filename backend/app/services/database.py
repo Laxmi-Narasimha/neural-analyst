@@ -1,18 +1,17 @@
-# AI Enterprise Data Analyst - Database Session Management
-# Production-grade async database connection with pooling and context managers
+"""Async database engine and session management."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine
+    create_async_engine,
 )
-from sqlalchemy import text
 from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 
 from app.core.config import settings
@@ -24,22 +23,19 @@ logger = get_logger(__name__)
 
 class DatabaseManager:
     """
-    Database connection manager implementing the Singleton pattern.
-    
-    Manages async database connections with proper pooling and
-    lifecycle management for enterprise applications.
+    Owns the async engine and the session factory.
     """
-    
+
     _instance: DatabaseManager | None = None
     _engine: AsyncEngine | None = None
     _session_factory: async_sessionmaker[AsyncSession] | None = None
-    
+
     def __new__(cls) -> DatabaseManager:
         """Ensure only one instance exists (Singleton)."""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
-    
+
     @property
     def engine(self) -> AsyncEngine:
         """Get or create the async engine."""
@@ -71,10 +67,10 @@ class DatabaseManager:
             logger.info(
                 "Database engine created",
                 pool_size=settings.database.pool_size,
-                max_overflow=settings.database.max_overflow
+                max_overflow=settings.database.max_overflow,
             )
         return self._engine
-    
+
     @property
     def session_factory(self) -> async_sessionmaker[AsyncSession]:
         """Get or create the session factory."""
@@ -87,19 +83,13 @@ class DatabaseManager:
                 autoflush=False,
             )
         return self._session_factory
-    
+
     async def create_tables(self) -> None:
         """Create all database tables."""
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             logger.info("Database tables created successfully")
-    
-    async def drop_tables(self) -> None:
-        """Drop all database tables (use with caution!)."""
-        async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-            logger.warning("All database tables dropped")
-    
+
     async def close(self) -> None:
         """Close the database engine and clean up connections."""
         if self._engine is not None:
@@ -107,15 +97,12 @@ class DatabaseManager:
             self._engine = None
             self._session_factory = None
             logger.info("Database engine closed")
-    
+
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession, None]:
         """
-        Async context manager for database sessions.
-        
-        Implements the Unit of Work pattern with automatic
-        commit/rollback handling.
-        
+        Session scope that commits on success and rolls back on error.
+
         Usage:
             async with db_manager.session() as session:
                 # Perform database operations
@@ -130,7 +117,7 @@ class DatabaseManager:
             raise
         finally:
             await session.close()
-    
+
     async def health_check_detail(self) -> tuple[bool, str | None]:
         """Check database connectivity and return a short error detail (redacted) on failure."""
 
@@ -172,7 +159,7 @@ db_manager = DatabaseManager()
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     """
     FastAPI dependency for database sessions.
-    
+
     Usage in routes:
         @app.get("/items")
         async def get_items(db: AsyncSession = Depends(get_db_session)):
@@ -186,7 +173,7 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 async def init_database() -> None:
     """Initialize database on application startup."""
     logger.info("Initializing database connection...")
-    
+
     # Test connection
     db_healthy = await db_manager.health_check()
     if db_healthy:
@@ -201,7 +188,7 @@ async def init_database() -> None:
             "Most API endpoints will fail until DB is configured."
         )
         return
-    
+
     # Create tables if configured (useful for first deploys) or in development
     if settings.is_development or settings.database.auto_create_tables:
         await db_manager.create_tables()

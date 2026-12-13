@@ -67,7 +67,9 @@ def build_async_sqlalchemy_url(cfg: ConnectionRuntimeConfig) -> str:
         try:
             import aiomysql  # noqa: F401
         except Exception as e:  # pragma: no cover
-            raise ConnectionRuntimeError("MySQL async driver not installed (install aiomysql)") from e
+            raise ConnectionRuntimeError(
+                "MySQL async driver not installed (install aiomysql)"
+            ) from e
         url = URL.create(
             drivername="mysql+aiomysql",
             username=cfg.username or None,
@@ -111,7 +113,9 @@ async def _ensure_allowed(cfg: ConnectionRuntimeConfig) -> None:
     from app.services.connection_policy import ConnectionNotAllowed, assert_connection_allowed
 
     try:
-        await asyncio.to_thread(assert_connection_allowed, cfg.connector_type, cfg.host, cfg.port, cfg.database)
+        await asyncio.to_thread(
+            assert_connection_allowed, cfg.connector_type, cfg.host, cfg.port, cfg.database
+        )
     except ConnectionNotAllowed as e:
         raise ConnectionRuntimeError(str(e)) from e
 
@@ -128,7 +132,9 @@ async def test_connection(cfg: ConnectionRuntimeConfig) -> float:
         await engine.dispose()
 
 
-async def run_query(cfg: ConnectionRuntimeConfig, sql: str, *, jsonable: bool = True) -> dict[str, Any]:
+async def run_query(
+    cfg: ConnectionRuntimeConfig, sql: str, *, jsonable: bool = True
+) -> dict[str, Any]:
     await _ensure_allowed(cfg)
     engine = create_engine_for_connection(cfg)
     try:
@@ -155,6 +161,7 @@ async def list_tables(cfg: ConnectionRuntimeConfig) -> list[str]:
     engine = create_engine_for_connection(cfg)
     try:
         async with engine.connect() as conn:
+
             def _sync_inspect(sync_conn):
                 insp = inspect(sync_conn)
                 return insp.get_table_names()

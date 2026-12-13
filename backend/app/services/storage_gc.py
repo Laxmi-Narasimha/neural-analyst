@@ -5,7 +5,6 @@ import os
 import time
 from pathlib import Path
 from typing import Any, Iterable
-from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,7 +112,9 @@ class StorageGCService:
 
         if include_s3 and self._obj.backend == ObjectStoreBackend.S3:
             try:
-                objects = self._obj.list_s3_objects(prefixes=["uploads", "artifacts"], max_keys=s3_max_scan)
+                objects = self._obj.list_s3_objects(
+                    prefixes=["uploads", "artifacts"], max_keys=s3_max_scan
+                )
             except Exception as e:
                 logger.warning("S3 GC list failed", error=str(e))
                 objects = []
@@ -201,24 +202,36 @@ class StorageGCService:
                 local_paths.add(local_norm)
 
         ds_paths = (
-            await self._session.execute(
-                select(DatasetModel.file_path).where(DatasetModel.is_deleted == False)  # noqa: E712
+            (
+                await self._session.execute(
+                    select(DatasetModel.file_path).where(DatasetModel.is_deleted.is_(False))  # noqa: E712
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for p in ds_paths:
             _add(p)
 
         version_paths = (
-            await self._session.execute(
-                select(DatasetVersionModel.file_path).where(DatasetVersionModel.is_deleted == False)  # noqa: E712
+            (
+                await self._session.execute(
+                    select(DatasetVersionModel.file_path).where(
+                        DatasetVersionModel.is_deleted.is_(False)
+                    )  # noqa: E712
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for p in version_paths:
             _add(p)
 
         artifacts = (
             await self._session.execute(
-                select(ArtifactModel.manifest_path, ArtifactModel.data_path).where(ArtifactModel.is_deleted == False)  # noqa: E712
+                select(ArtifactModel.manifest_path, ArtifactModel.data_path).where(
+                    ArtifactModel.is_deleted.is_(False)
+                )  # noqa: E712
             )
         ).all()
         for manifest_path, data_path in artifacts:

@@ -17,11 +17,13 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-PREVIEW_OPERATORS = frozenset({
-    "dataset_overview",
-    "schema_snapshot",
-    "preview_rows",
-})
+PREVIEW_OPERATORS = frozenset(
+    {
+        "dataset_overview",
+        "schema_snapshot",
+        "preview_rows",
+    }
+)
 
 
 class SubscriptionPlan(str, Enum):
@@ -130,7 +132,7 @@ class SubscriptionService:
         from app.models import User
 
         result = await self.session.execute(
-            select(User).where(User.id == user_id, User.is_deleted == False)  # noqa: E712
+            select(User).where(User.id == user_id, User.is_deleted.is_(False))  # noqa: E712
         )
         return result.scalars().first()
 
@@ -160,7 +162,10 @@ class SubscriptionService:
             return SubscriptionPlan.ENTERPRISE.value
         plan = str(sub_state.get("plan") or SubscriptionPlan.FREE.value).lower()
         status = str(sub_state.get("status") or "active").lower()
-        if plan in {SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value} and status not in {"active", "trialing"}:
+        if plan in {
+            SubscriptionPlan.PRO.value,
+            SubscriptionPlan.ENTERPRISE.value,
+        } and status not in {"active", "trialing"}:
             return SubscriptionPlan.FREE.value
         return plan
 
@@ -205,21 +210,36 @@ class SubscriptionService:
         limits = self.plan_limits(plan)
         usage = sub["usage"]
 
-        if plan in {SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value, SubscriptionPlan.BYOK.value}:
+        if plan in {
+            SubscriptionPlan.PRO.value,
+            SubscriptionPlan.ENTERPRISE.value,
+            SubscriptionPlan.BYOK.value,
+        }:
             return {"allowed": True, "plan": plan}
 
         if plan == SubscriptionPlan.BETA.value and action == UsageAction.ML_TRAIN:
             raise QuotaExceededError("Model training is not available in the private beta.")
 
         ops = operators or []
-        uses_compute = any(op not in PREVIEW_OPERATORS for op in ops) if ops else action != UsageAction.TALK_PREVIEW
+        uses_compute = (
+            any(op not in PREVIEW_OPERATORS for op in ops)
+            if ops
+            else action != UsageAction.TALK_PREVIEW
+        )
 
-        if action in {UsageAction.COMPUTE_SESSION, UsageAction.DATA_SPEAKS, UsageAction.ML_TRAIN} or uses_compute:
+        if (
+            action in {UsageAction.COMPUTE_SESSION, UsageAction.DATA_SPEAKS, UsageAction.ML_TRAIN}
+            or uses_compute
+        ):
             cap = limits.get("compute_sessions")
             if cap is not None and int(usage.get("compute_sessions_used") or 0) >= int(cap):
                 raise QuotaExceededError("Monthly compute limit reached for this account.")
             if int(limits.get("compute_sessions") or 0) == 0:
-                preview_left = max(0, int(limits.get("talk_preview_sessions") or 0) - int(usage.get("talk_preview_used") or 0))
+                preview_left = max(
+                    0,
+                    int(limits.get("talk_preview_sessions") or 0)
+                    - int(usage.get("talk_preview_used") or 0),
+                )
                 if preview_left <= 0:
                     raise QuotaExceededError(
                         "Your free Talk-to-Your-Data preview is used. "
@@ -242,7 +262,11 @@ class SubscriptionService:
         if monthly_cap is not None and int(usage.get("monthly_queries") or 0) >= int(monthly_cap):
             raise QuotaExceededError("Monthly query limit reached on the Free plan.")
 
-        return {"allowed": True, "plan": plan, "preview_only": not uses_compute and plan == SubscriptionPlan.FREE.value}
+        return {
+            "allowed": True,
+            "plan": plan,
+            "preview_only": not uses_compute and plan == SubscriptionPlan.FREE.value,
+        }
 
     async def assert_can_upload(self, user_id: UUID, *, file_size_bytes: int) -> None:
         """Enforce hosted upload limits before storing or processing a file."""
@@ -257,7 +281,9 @@ class SubscriptionService:
         if file_size_bytes > max_bytes:
             raise QuotaExceededError(f"This plan allows files up to {limits['max_upload_mb']} MB.")
         monthly_cap = limits.get("monthly_uploads")
-        if monthly_cap is not None and int(sub["usage"].get("monthly_uploads") or 0) >= int(monthly_cap):
+        if monthly_cap is not None and int(sub["usage"].get("monthly_uploads") or 0) >= int(
+            monthly_cap
+        ):
             raise QuotaExceededError("Monthly upload limit reached on this plan.")
 
     async def record_upload(self, user_id: UUID) -> None:
@@ -273,7 +299,9 @@ class SubscriptionService:
         sub["usage"] = usage
         await self.persist_subscription_state(user, sub)
 
-    def filter_plan_for_free(self, plan_steps: list[dict[str, Any]], *, preview_only: bool) -> list[dict[str, Any]]:
+    def filter_plan_for_free(
+        self, plan_steps: list[dict[str, Any]], *, preview_only: bool
+    ) -> list[dict[str, Any]]:
         if not preview_only:
             return plan_steps
         filtered = [s for s in plan_steps if str(s.get("operator") or "") in PREVIEW_OPERATORS]
@@ -302,7 +330,11 @@ class SubscriptionService:
 
         usage = sub["usage"]
         ops = operators or []
-        uses_compute = any(op not in PREVIEW_OPERATORS for op in ops) if ops else action != UsageAction.TALK_PREVIEW
+        uses_compute = (
+            any(op not in PREVIEW_OPERATORS for op in ops)
+            if ops
+            else action != UsageAction.TALK_PREVIEW
+        )
 
         usage["monthly_queries"] = int(usage.get("monthly_queries") or 0) + 1
         if action == UsageAction.TALK_PREVIEW or not uses_compute:

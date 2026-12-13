@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from typing import Any, Optional
+from typing import Optional
 from uuid import UUID
 
 import httpx
@@ -17,7 +17,7 @@ from app.api.routes.auth import get_current_user
 from app.api.schemas import APIResponse
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.services.auth_service import AuthUser, Permission
+from app.services.auth_service import AuthUser
 from app.services.database import get_db_session
 from app.services.subscription_service import SubscriptionPlan, SubscriptionService
 
@@ -36,7 +36,10 @@ class PortalRequest(BaseModel):
 
 
 def _stripe_headers(secret: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {secret}", "Content-Type": "application/x-www-form-urlencoded"}
+    return {
+        "Authorization": f"Bearer {secret}",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
 
 
 @router.get("/status", summary="Subscription status")
@@ -55,7 +58,11 @@ async def create_checkout(
     user: AuthUser = Depends(get_current_user),
 ):
     settings = get_settings()
-    secret = settings.billing.stripe_secret_key.get_secret_value() if settings.billing.stripe_secret_key else ""
+    secret = (
+        settings.billing.stripe_secret_key.get_secret_value()
+        if settings.billing.stripe_secret_key
+        else ""
+    )
     price_id = (
         settings.billing.stripe_price_pro
         if body.plan == SubscriptionPlan.PRO.value
@@ -75,7 +82,9 @@ async def create_checkout(
     base_frontend = settings.billing.frontend_url.rstrip("/")
     for url in (body.success_url, body.cancel_url):
         if url and not _same_site(url, base_frontend):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Return URLs must be on this site")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Return URLs must be on this site"
+            )
     success = body.success_url or f"{base_frontend}/app/settings?billing=success"
     cancel = body.cancel_url or f"{base_frontend}/pricing?billing=cancelled"
 
@@ -118,7 +127,11 @@ async def customer_portal(
     user: AuthUser = Depends(get_current_user),
 ):
     settings = get_settings()
-    secret = settings.billing.stripe_secret_key.get_secret_value() if settings.billing.stripe_secret_key else ""
+    secret = (
+        settings.billing.stripe_secret_key.get_secret_value()
+        if settings.billing.stripe_secret_key
+        else ""
+    )
     if not secret:
         raise HTTPException(status_code=503, detail="Billing portal is not configured")
 
@@ -163,7 +176,9 @@ async def stripe_webhook(request: Request, db: AsyncSession = Depends(get_db_ses
     svc = SubscriptionService(db)
 
     if event_type == "checkout.session.completed":
-        user_id_raw = data_obj.get("metadata", {}).get("user_id") or data_obj.get("client_reference_id")
+        user_id_raw = data_obj.get("metadata", {}).get("user_id") or data_obj.get(
+            "client_reference_id"
+        )
         plan = data_obj.get("metadata", {}).get("plan") or SubscriptionPlan.PRO.value
         if user_id_raw:
             await svc.set_plan(
@@ -197,7 +212,11 @@ def _same_site(url: str, base: str) -> bool:
     from urllib.parse import urlsplit
 
     a, b = urlsplit(url), urlsplit(base)
-    return bool(a.scheme in {"http", "https"} and a.scheme == b.scheme and a.netloc.lower() == b.netloc.lower())
+    return bool(
+        a.scheme in {"http", "https"}
+        and a.scheme == b.scheme
+        and a.netloc.lower() == b.netloc.lower()
+    )
 
 
 def _verify_stripe_signature(payload: bytes, header: str, secret: str) -> bool:

@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 
 from app.core.config import DeploymentMode, settings
-from app.services.subscription_service import SubscriptionService, UsageAction, QuotaExceededError
+from app.services.subscription_service import QuotaExceededError, SubscriptionService, UsageAction
 
 
 @pytest_asyncio.fixture
@@ -30,7 +30,9 @@ async def test_free_plan_blocks_compute_after_preview(sub_session):
         hashed_password=PasswordHasher.hash("Str0ngPassw0rd!"),
         full_name="Free User",
         is_active=True,
-        settings={"subscription": {"plan": "free", "status": "active", "usage": {"talk_preview_used": 1}}},
+        settings={
+            "subscription": {"plan": "free", "status": "active", "usage": {"talk_preview_used": 1}}
+        },
     )
     sub_session.add(user)
     await sub_session.commit()
@@ -51,7 +53,9 @@ async def test_self_host_skips_enforcement(db_session):
     try:
         svc = SubscriptionService(db_session)
         assert svc.is_enforcement_enabled() is False
-        gate = await svc.assert_can_run(uuid4(), action=UsageAction.DATA_SPEAKS, operators=["correlation_matrix"])
+        gate = await svc.assert_can_run(
+            uuid4(), action=UsageAction.DATA_SPEAKS, operators=["correlation_matrix"]
+        )
         assert gate["allowed"] is True
     finally:
         settings.deployment_mode = old_mode

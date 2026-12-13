@@ -1,32 +1,26 @@
-# AI Enterprise Data Analyst - Model Registry
-# MLflow-inspired model versioning, tracking, and deployment
+"""Versioned model storage, one folder per owner, guarded by a file lock."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import pickle
+import re
+import shutil
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional, Callable
+from typing import Any, Callable, Optional
 from uuid import UUID, uuid4
-import json
-import os
-import pickle
-import hashlib
-import re
-import shutil
-import time
-
-from filelock import FileLock
 
 import numpy as np
-import pandas as pd
+from filelock import FileLock
 
+from app.core.exceptions import ValidationException
 from app.core.logging import get_logger
-try:
-    from app.core.exceptions import ValidationException
-except ImportError:
-    class ValidationException(Exception): pass
 
 logger = get_logger(__name__)
 
@@ -88,12 +82,9 @@ def _parse_dt(value: Any) -> datetime:
     return datetime.utcnow()
 
 
-# ============================================================================
-# Registry Types
-# ============================================================================
-
 class ModelStage(str, Enum):
     """Model lifecycle stages."""
+
     DEVELOPMENT = "development"
     STAGING = "staging"
     PRODUCTION = "production"
@@ -102,6 +93,7 @@ class ModelStage(str, Enum):
 
 class ModelStatus(str, Enum):
     """Model status."""
+
     ACTIVE = "active"
     INACTIVE = "inactive"
     DEPRECATED = "deprecated"
@@ -110,29 +102,29 @@ class ModelStatus(str, Enum):
 @dataclass
 class ModelVersion:
     """Single model version."""
-    
+
     version: int
     model_id: str
     stage: ModelStage
     status: ModelStatus
-    
+
     # Metadata
     created_at: datetime = field(default_factory=datetime.utcnow)
     created_by: str = "system"
     description: str = ""
-    
+
     # Metrics
     metrics: dict[str, float] = field(default_factory=dict)
     params: dict[str, Any] = field(default_factory=dict)
-    
+
     # Artifacts
     model_path: Optional[str] = None
     artifact_paths: list[str] = field(default_factory=list)
-    
+
     # Lineage
     parent_version: Optional[int] = None
     training_data_hash: Optional[str] = None
-    
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
@@ -143,7 +135,7 @@ class ModelVersion:
             "created_by": self.created_by,
             "description": self.description,
             "metrics": {k: _round_metric(v) for k, v in self.metrics.items()},
-            "params": self.params
+            "params": self.params,
         }
 
     def to_storage_dict(self) -> dict[str, Any]:
@@ -182,20 +174,20 @@ class ModelVersion:
 @dataclass
 class RegisteredModel:
     """Registered model with all versions."""
-    
+
     model_id: str
     name: str
     description: str = ""
-    
+
     created_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
-    
+
     tags: dict[str, str] = field(default_factory=dict)
     versions: list[ModelVersion] = field(default_factory=list)
-    
+
     # Current production version
     production_version: Optional[int] = None
-    
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "model_id": self.model_id,
@@ -206,7 +198,7 @@ class RegisteredModel:
             "tags": self.tags,
             "version_count": len(self.versions),
             "production_version": self.production_version,
-            "latest_version": self.versions[-1].version if self.versions else None
+            "latest_version": self.versions[-1].version if self.versions else None,
         }
 
     def to_storage_dict(self) -> dict[str, Any]:
@@ -233,37 +225,27 @@ class RegisteredModel:
 @dataclass
 class Experiment:
     """ML experiment tracking."""
-    
+
     experiment_id: str
     name: str
-    
+
     created_at: datetime = field(default_factory=datetime.utcnow)
     runs: list[dict[str, Any]] = field(default_factory=list)
-    
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "experiment_id": self.experiment_id,
             "name": self.name,
             "created_at": self.created_at.isoformat(),
-            "run_count": len(self.runs)
+            "run_count": len(self.runs),
         }
 
-
-# ============================================================================
-# Model Registry
-# ============================================================================
 
 class ModelRegistry:
     """
     MLflow-inspired model registry.
-    
-    Features:
-    - Model versioning
-    - Stage transitions
-    - Experiment tracking
-    - Model serving
     """
-    
+
     def __init__(self, storage_path: str | Path = "./model_registry"):
         self._storage_path = Path(storage_path)
         self._storage_path.mkdir(parents=True, exist_ok=True)
@@ -272,7 +254,9 @@ class ModelRegistry:
         self._experiments: dict[str, Experiment] = {}
         # Every change is read-modify-write of registry.json under this lock, so two trainings
         # finishing together (threads, workers or processes) never lose a version or reuse a folder.
-        self._lock = FileLock(str(self._storage_path / "registry.lock"), timeout=_LOCK_TIMEOUT_SECONDS)
+        self._lock = FileLock(
+            str(self._storage_path / "registry.lock"), timeout=_LOCK_TIMEOUT_SECONDS
+        )
 
         self._load_registry()
 
@@ -344,7 +328,9 @@ class ModelRegistry:
             try:
                 model = RegisteredModel.from_storage_dict(model_data)
             except Exception as e:
-                logger.warning(f"Skipping unreadable registry entry {model_data.get('name')!r}: {e}")
+                logger.warning(
+                    f"Skipping unreadable registry entry {model_data.get('name')!r}: {e}"
+                )
                 continue
             if not model.versions:
                 self._recover_versions_from_disk(model)
@@ -383,7 +369,7 @@ class ModelRegistry:
                     tmp.unlink(missing_ok=True)
                     raise
                 time.sleep(0.05)
-    
+
     def register_model(
         self,
         name: str,
@@ -391,7 +377,7 @@ class ModelRegistry:
         metrics: dict[str, float] = None,
         params: dict[str, Any] = None,
         description: str = "",
-        tags: dict[str, str] = None
+        tags: dict[str, str] = None,
     ) -> ModelVersion:
         """Register a new model or version."""
         name = validate_model_name(name)
@@ -403,12 +389,9 @@ class ModelRegistry:
     def _register_locked(self, name, payload, metrics, params, description, tags) -> ModelVersion:
         if name not in self._models:
             self._models[name] = RegisteredModel(
-                model_id=str(uuid4()),
-                name=name,
-                description=description,
-                tags=tags or {}
+                model_id=str(uuid4()), name=name, description=description, tags=tags or {}
             )
-        
+
         registered = self._models[name]
         version_num = max((v.version for v in registered.versions), default=0) + 1
 
@@ -416,7 +399,7 @@ class ModelRegistry:
         model_path.mkdir(parents=True, exist_ok=True)
         model_file = model_path / "model.pkl"
         tmp_file = model_path / f"model.{uuid4().hex}.tmp"
-        with open(tmp_file, 'wb') as f:
+        with open(tmp_file, "wb") as f:
             f.write(payload)
         os.replace(tmp_file, model_file)
 
@@ -431,21 +414,16 @@ class ModelRegistry:
             description=description,
             training_data_hash=(tags or {}).get("dataset_version") or None,
         )
-        
+
         registered.versions.append(version)
         registered.updated_at = datetime.utcnow()
-        
+
         self._save_registry()
-        
+
         logger.info(f"Registered model {name} version {version_num}")
         return version
-    
-    def transition_stage(
-        self,
-        name: str,
-        version: int,
-        stage: ModelStage
-    ) -> ModelVersion:
+
+    def transition_stage(self, name: str, version: int, stage: ModelStage) -> ModelVersion:
         """Transition model version to new stage."""
         with self._lock:
             self._reload()
@@ -454,46 +432,41 @@ class ModelRegistry:
     def _transition_locked(self, name: str, version: int, stage: ModelStage) -> ModelVersion:
         if name not in self._models:
             raise ValidationException(f"Model {name} not found")
-        
+
         registered = self._models[name]
         version_obj = None
-        
+
         for v in registered.versions:
             if v.version == version:
                 version_obj = v
                 break
-        
+
         if version_obj is None:
             raise ValidationException(f"Version {version} not found")
-        
+
         # If transitioning to production, archive current production
         if stage == ModelStage.PRODUCTION:
             for v in registered.versions:
                 if v.stage == ModelStage.PRODUCTION:
                     v.stage = ModelStage.ARCHIVED
             registered.production_version = version
-        
+
         version_obj.stage = stage
         self._save_registry()
-        
+
         logger.info(f"Model {name} v{version} transitioned to {stage.value}")
         return version_obj
-    
-    def load_model(
-        self,
-        name: str,
-        version: int = None,
-        stage: ModelStage = None
-    ) -> Any:
+
+    def load_model(self, name: str, version: int = None, stage: ModelStage = None) -> Any:
         """Load a model from registry."""
         if name not in self._models:
             raise ValidationException(f"Model {name} not found")
-        
+
         registered = self._models[name]
-        
+
         # Find version
         version_obj = None
-        
+
         if version is not None:
             for v in registered.versions:
                 if v.version == int(version):
@@ -507,62 +480,59 @@ class ModelRegistry:
         else:
             # Latest
             version_obj = registered.versions[-1] if registered.versions else None
-        
+
         if version_obj is None:
             available = ", ".join(str(v.version) for v in registered.versions) or "none"
-            wanted = f"version {version}" if version is not None else (f"stage {stage.value}" if stage else "latest")
+            wanted = (
+                f"version {version}"
+                if version is not None
+                else (f"stage {stage.value}" if stage else "latest")
+            )
             raise ValidationException(
                 f"No {wanted} found for model {name}; available versions: {available}"
             )
 
         artifact = self._resolve_artifact(version_obj.model_path)
         if artifact is None or not artifact.exists():
-            raise ValidationException(f"Model artifact for {name} v{version_obj.version} is missing")
+            raise ValidationException(
+                f"Model artifact for {name} v{version_obj.version} is missing"
+            )
 
         # Artifacts are written only by this service into its own folder.
-        with open(artifact, 'rb') as f:
+        with open(artifact, "rb") as f:
             return pickle.load(f)
-    
-    def get_production_model(self, name: str) -> Any:
-        """Get current production model."""
-        return self.load_model(name, stage=ModelStage.PRODUCTION)
-    
+
     def list_models(self) -> list[dict[str, Any]]:
         """List all registered models."""
         return [m.to_dict() for m in self._models.values()]
-    
+
     def get_model_versions(self, name: str) -> list[dict[str, Any]]:
         """Get all versions of a model."""
         if name not in self._models:
             return []
         return [v.to_dict() for v in self._models[name].versions]
-    
-    def compare_versions(
-        self,
-        name: str,
-        version1: int,
-        version2: int
-    ) -> dict[str, Any]:
+
+    def compare_versions(self, name: str, version1: int, version2: int) -> dict[str, Any]:
         """Compare two model versions."""
         if name not in self._models:
             raise ValidationException(f"Model {name} not found")
-        
+
         registered = self._models[name]
         v1 = v2 = None
-        
+
         for v in registered.versions:
             if v.version == version1:
                 v1 = v
             if v.version == version2:
                 v2 = v
-        
+
         if v1 is None or v2 is None:
             raise ValidationException("Version not found")
-        
+
         # Compare metrics
         metric_comparison = {}
         all_metrics = set(v1.metrics.keys()) | set(v2.metrics.keys())
-        
+
         def num(value: Any) -> Optional[float]:
             try:
                 f = float(value)
@@ -579,11 +549,14 @@ class ModelRegistry:
                 "change": change,
                 "change_pct": (change / abs(m1) * 100) if change is not None and m1 else None,
             }
-        
+
         # Cross-validated scores follow scikit-learn's convention (higher is better, errors are
         # negated), so they are the one fair basis for a pick. Raw test metrics mix directions.
-        cv = [m for m in sorted(all_metrics) if m.startswith("cv_")
-              and metric_comparison[m]["change"] is not None]
+        cv = [
+            m
+            for m in sorted(all_metrics)
+            if m.startswith("cv_") and metric_comparison[m]["change"] is not None
+        ]
         recommendation = None
         basis = None
         if cv:
@@ -596,43 +569,8 @@ class ModelRegistry:
             "recommendation": recommendation,
             "recommendation_basis": basis,
         }
-    
+
     # Experiment tracking
-    def create_experiment(self, name: str) -> Experiment:
-        """Create new experiment."""
-        exp = Experiment(
-            experiment_id=str(uuid4()),
-            name=name
-        )
-        self._experiments[name] = exp
-        return exp
-    
-    def log_run(
-        self,
-        experiment_name: str,
-        params: dict[str, Any],
-        metrics: dict[str, float],
-        model: Any = None,
-        model_name: str = None
-    ) -> dict[str, Any]:
-        """Log experiment run."""
-        run = {
-            "run_id": str(uuid4()),
-            "timestamp": datetime.utcnow().isoformat(),
-            "params": params,
-            "metrics": metrics
-        }
-        if model and model_name:
-            version = self.register_model(model_name, model, metrics, params)
-            run["model_version"] = version.version
-        with self._lock:
-            self._reload()
-            if experiment_name not in self._experiments:
-                self.create_experiment(experiment_name)
-            self._experiments[experiment_name].runs.append(run)
-            self._save_registry()
-        return run
-    
     def delete_models_for_dataset(self, dataset_id: Any) -> list[str]:
         """Remove every model trained on one dataset, with its files. A trained model can memorise
         rows of its training data, so deleting a dataset must delete its models too."""
@@ -640,10 +578,20 @@ class ModelRegistry:
         removed: list[str] = []
         with self._lock:
             self._reload()
-            for name in [n for n, m in self._models.items() if str((m.tags or {}).get("dataset_id")) == wanted]:
-                for folder in {self._storage_path / model_dir_name(name), self._storage_path / name}:
+            for name in [
+                n
+                for n, m in self._models.items()
+                if str((m.tags or {}).get("dataset_id")) == wanted
+            ]:
+                for folder in {
+                    self._storage_path / model_dir_name(name),
+                    self._storage_path / name,
+                }:
                     try:
-                        if folder.is_dir() and folder.resolve().parent == self._storage_path.resolve():
+                        if (
+                            folder.is_dir()
+                            and folder.resolve().parent == self._storage_path.resolve()
+                        ):
                             shutil.rmtree(folder)
                     except OSError as e:
                         logger.warning(f"Could not delete model folder {folder.name}: {e}")
@@ -652,12 +600,6 @@ class ModelRegistry:
             if removed:
                 self._save_registry()
         return removed
-
-    def get_experiment_runs(self, name: str) -> list[dict[str, Any]]:
-        """Get all runs for an experiment."""
-        if name not in self._experiments:
-            return []
-        return self._experiments[name].runs
 
 
 def registry_root() -> Path:
@@ -719,8 +661,11 @@ def migrate_shared_registry(owner_of_dataset: Callable[[str], Optional[Any]]) ->
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, dest)
                     v.model_path = str(dest.relative_to(target.storage_path))
-                model.versions = [v for v in model.versions
-                                  if v.model_path and (target.storage_path / v.model_path).exists()]
+                model.versions = [
+                    v
+                    for v in model.versions
+                    if v.model_path and (target.storage_path / v.model_path).exists()
+                ]
                 target._models[name] = model
                 target._save_registry()
             del legacy._models[name]
@@ -735,7 +680,8 @@ def migrate_shared_registry(owner_of_dataset: Callable[[str], Optional[Any]]) ->
     if report["moved"] or report["unclaimed"] or report["conflicts"]:
         logger.info(
             "Shared model registry migration",
-            moved=len(report["moved"]), unclaimed=len(report["unclaimed"]),
+            moved=len(report["moved"]),
+            unclaimed=len(report["unclaimed"]),
             conflicts=len(report["conflicts"]),
         )
     return report

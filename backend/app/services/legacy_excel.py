@@ -3,25 +3,25 @@
 xlrd decodes formats, formulas and older BIFF dialects. Its normal worksheet and
 BIFF8 shared-string containers are replaced by per-scan, disk-backed storage.
 """
+
 from __future__ import annotations
 
-from contextlib import closing
-from itertools import groupby
-from pathlib import Path
 import shutil
 import sqlite3
 import struct
+from contextlib import closing
+from itertools import groupby
+from pathlib import Path
 from sys import getsizeof
 from tempfile import TemporaryDirectory
 
 import pandas as pd
-from pandas._libs.parsers import STR_NA_VALUES
 import xlrd
 from compoundfiles import CompoundFileReader
+from pandas._libs.parsers import STR_NA_VALUES
 from xlrd.biffh import XL_CONTINUE, XL_WORKBOOK_GLOBALS, XL_WORKSHEET, XLRDError
-from xlrd.book import Book, SUPPORTED_VERSIONS
+from xlrd.book import SUPPORTED_VERSIONS, Book
 from xlrd.sheet import Sheet
-
 
 _STRING_REF = 7  # private storage tag, outside xlrd's cell-type enumeration
 
@@ -38,6 +38,7 @@ class _SharedStringIds:
 
 class _StringRecords:
     """Read SST and CONTINUE payloads, including compression changes mid-string."""
+
     def __init__(self, book, data):
         self.book = book
         self.data = data
@@ -55,7 +56,7 @@ class _StringRecords:
             if self.pos == len(self.data):
                 self.advance()
             n = min(size, len(self.data) - self.pos)
-            output.extend(self.data[self.pos:self.pos + n])
+            output.extend(self.data[self.pos : self.pos + n])
             self.pos += n
             size -= n
         return output
@@ -93,25 +94,36 @@ class _DiskBook(Book):
     def handle_sst(self, data):
         count = struct.unpack_from("<I", data, 4)[0]
         source = _StringRecords(self, data)
-        self.db.executemany("INSERT INTO strings VALUES (?, ?)", ((i, source.string()) for i in range(count)))
+        self.db.executemany(
+            "INSERT INTO strings VALUES (?, ?)", ((i, source.string()) for i in range(count))
+        )
         self._sharedstrings = _SharedStringIds(count)
 
     def get_sheet(self, sh_number, update_pos=True):
         if self.selected is None and sh_number != 0:
             return
-        if self.selected is not None and self.selected != "all" and self._sheet_names[sh_number] not in self.selected:
+        if (
+            self.selected is not None
+            and self.selected != "all"
+            and self._sheet_names[sh_number] not in self.selected
+        ):
             return
         if update_pos:
             self._position = self._sh_abs_posn[sh_number]
         self.getbof(XL_WORKSHEET)
         sheet = Sheet(self, self._position, self._sheet_names[sh_number], sh_number)
+
         def store(row, col, kind, value, xf):
             if kind is None:
                 kind = sheet._xf_index_to_xl_type_map[xf]
             if kind == xlrd.XL_CELL_TEXT and isinstance(value, int):
                 kind = _STRING_REF
             if kind not in {xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK}:
-                self.db.execute("INSERT OR REPLACE INTO cells VALUES (?, ?, ?, ?, ?)", (sh_number, row, col, kind, value))
+                self.db.execute(
+                    "INSERT OR REPLACE INTO cells VALUES (?, ?, ?, ?, ?)",
+                    (sh_number, row, col, kind, value),
+                )
+
         sheet.put_cell = store
         sheet.read(self)
         self._sheet_list[sh_number] = sheet
@@ -136,9 +148,11 @@ class _DiskBook(Book):
 
 def _rows(db, index, width, epoch):
     next_row = 0
-    cells = db.execute("SELECT r,c,kind,CASE WHEN kind=? THEN s.value ELSE x.value END "
-                       "FROM cells x LEFT JOIN strings s ON kind=? AND s.id=x.value WHERE sheet=? ORDER BY r,c",
-                       (_STRING_REF, _STRING_REF, index))
+    cells = db.execute(
+        "SELECT r,c,kind,CASE WHEN kind=? THEN s.value ELSE x.value END "
+        "FROM cells x LEFT JOIN strings s ON kind=? AND s.id=x.value WHERE sheet=? ORDER BY r,c",
+        (_STRING_REF, _STRING_REF, index),
+    )
     for index, group in groupby(cells, key=lambda cell: cell[0]):
         while next_row < index:
             yield [None] * width
@@ -168,10 +182,15 @@ def _rows(db, index, width, epoch):
 
 def xls_sheets(path: Path, batch_rows: int, selected):
     """Yield (name, batches) in workbook order. Consume each iterator before advancing."""
-    with TemporaryDirectory(prefix="analyst-xls-") as work, closing(sqlite3.connect(Path(work) / "sheet.db")) as db:
-        db.executescript("PRAGMA journal_mode=OFF; PRAGMA cache_size=-2048; "
-                         "CREATE TABLE strings(id INTEGER PRIMARY KEY, value TEXT); "
-                         "CREATE TABLE cells(sheet INTEGER,r INTEGER,c INTEGER,kind INTEGER,value,PRIMARY KEY(sheet,r,c)) WITHOUT ROWID;")
+    with (
+        TemporaryDirectory(prefix="analyst-xls-") as work,
+        closing(sqlite3.connect(Path(work) / "sheet.db")) as db,
+    ):
+        db.executescript(
+            "PRAGMA journal_mode=OFF; PRAGMA cache_size=-2048; "
+            "CREATE TABLE strings(id INTEGER PRIMARY KEY, value TEXT); "
+            "CREATE TABLE cells(sheet INTEGER,r INTEGER,c INTEGER,kind INTEGER,value,PRIMARY KEY(sheet,r,c)) WITHOUT ROWID;"
+        )
         with path.open("rb") as src:
             signature = src.read(8)
         stream = path
@@ -191,7 +210,11 @@ def xls_sheets(path: Path, batch_rows: int, selected):
         finally:
             book.release_resources()
         for index, name in enumerate(book._sheet_names):
-            if selected == "all" or (selected is None and index == 0) or (selected and name in selected):
+            if (
+                selected == "all"
+                or (selected is None and index == 0)
+                or (selected and name in selected)
+            ):
                 yield name, _sheet_batches(db, index, epoch, batch_rows)
 
 

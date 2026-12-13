@@ -54,8 +54,11 @@ def file_version(record):
     version = (record.profile_report or {}).get("file_hash")
     if version:
         return str(version)
-    path = get_object_store().ensure_local_path(record.file_path, expected_size_bytes=record.file_size_bytes,
-                                                filename_hint=record.original_filename)
+    path = get_object_store().ensure_local_path(
+        record.file_path,
+        expected_size_bytes=record.file_size_bytes,
+        filename_hint=record.original_filename,
+    )
     with Path(path).open("rb") as source:
         return _sha256_fileobj(source)
 
@@ -82,7 +85,7 @@ class DatasetLoaderService:
         owner_id: Optional[UUID] = None,
         require_ready: bool = True,
     ) -> Dataset:
-        query = select(Dataset).where(Dataset.id == dataset_id, Dataset.is_deleted == False)  # noqa: E712
+        query = select(Dataset).where(Dataset.id == dataset_id, Dataset.is_deleted.is_(False))  # noqa: E712
         if owner_id is not None:
             query = query.where(Dataset.owner_id == owner_id)
 
@@ -114,7 +117,9 @@ class DatasetLoaderService:
             require_ready=require_ready,
         )
 
-        return await self._load_from_dataset_record(dataset, max_rows=max_rows, sample_rows=sample_rows)
+        return await self._load_from_dataset_record(
+            dataset, max_rows=max_rows, sample_rows=sample_rows
+        )
 
     async def _load_from_dataset_record(
         self,
@@ -147,7 +152,11 @@ class DatasetLoaderService:
 
         version_hint = ""
         try:
-            pr = dataset.profile_report if isinstance(getattr(dataset, "profile_report", None), dict) else {}
+            pr = (
+                dataset.profile_report
+                if isinstance(getattr(dataset, "profile_report", None), dict)
+                else {}
+            )
             vh = pr.get("file_hash") if isinstance(pr, dict) else None
             if isinstance(vh, str) and vh.strip():
                 version_hint = vh.strip()
@@ -156,7 +165,11 @@ class DatasetLoaderService:
 
         total_rows_hint = getattr(dataset, "row_count", None)
         try:
-            pr_rows = (dataset.profile_report or {}).get("row_count") if isinstance(dataset.profile_report, dict) else None
+            pr_rows = (
+                (dataset.profile_report or {}).get("row_count")
+                if isinstance(dataset.profile_report, dict)
+                else None
+            )
             if pr_rows is not None:
                 total_rows_hint = int(pr_rows)
         except Exception:

@@ -49,7 +49,10 @@ def test_validate_dataset_sql_rejects_file_exfil_patterns(q):
 
 
 def test_validate_dataset_sql_allows_select_from_dataset_table():
-    assert validate_dataset_sql("select count(*) as n from dataset") == "select count(*) as n from dataset"
+    assert (
+        validate_dataset_sql("select count(*) as n from dataset")
+        == "select count(*) as n from dataset"
+    )
 
 
 def test_enforce_row_limit_wraps():

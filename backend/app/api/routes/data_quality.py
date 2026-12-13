@@ -1,21 +1,20 @@
 """API endpoints for Data Quality and Adequacy analysis."""
 
-from datetime import datetime
 import json
-from typing import Dict, Any, List, Optional
+from datetime import datetime
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
-from app.api.schemas import APIResponse
 from app.api.routes.auth import require_permission
-from app.core.serialization import to_jsonable
+from app.api.schemas import APIResponse
 from app.compute.artifacts import ArtifactStore
-from app.models import DataAdequacySession, AdequacySessionStatus, Dataset, DatasetVersion
+from app.core.serialization import to_jsonable
+from app.models import AdequacySessionStatus, DataAdequacySession, Dataset, DatasetVersion
 from app.services.artifact_index import ArtifactIndexService
 from app.services.auth_service import AuthUser, Permission
 from app.services.database import get_db_session
@@ -24,22 +23,18 @@ from app.services.subscription_service import SubscriptionService, UsageAction
 
 router = APIRouter()
 
+
 class ValidationRequest(BaseModel):
     goal: str
     domain: str = "general"
     dataset_id: Optional[UUID] = None
     files: List[str] = []  # Deprecated: use dataset_id
 
+
 class AnswerRequest(BaseModel):
     session_id: str
     answers: Dict[str, str]
 
-class StatusResponse(BaseModel):
-    session_id: str
-    status: str
-    step: str
-    processing_time: str
-    llm_calls: int
 
 @router.post("/validate", response_model=Dict[str, Any])
 async def start_validation_session(
@@ -54,7 +49,9 @@ async def start_validation_session(
         dataset_version_hash: str | None = None
         if request.dataset_id is not None:
             loader = DatasetLoaderService(db)
-            dataset = await loader.get_dataset_record(request.dataset_id, owner_id=user.user_id, require_ready=False)
+            dataset = await loader.get_dataset_record(
+                request.dataset_id, owner_id=user.user_id, require_ready=False
+            )
             try:
                 from app.services.object_store import get_object_store
 
@@ -68,16 +65,19 @@ async def start_validation_session(
             except Exception:
                 files = [dataset.file_path]
             if isinstance(getattr(dataset, "profile_report", None), dict):
-                dataset_version_hash = str(dataset.profile_report.get("file_hash") or "").strip() or None
+                dataset_version_hash = (
+                    str(dataset.profile_report.get("file_hash") or "").strip() or None
+                )
         elif request.files:
-            raise HTTPException(status_code=400, detail="Direct file paths are not allowed. Use dataset_id.")
+            raise HTTPException(
+                status_code=400, detail="Direct file paths are not allowed. Use dataset_id."
+            )
 
         from app.agents.data_adequacy.manager import DataAdequacyManager
+
         manager = DataAdequacyManager()
         result = await manager.run_validation(
-            user_goal=request.goal,
-            domain=request.domain,
-            files=files
+            user_goal=request.goal, domain=request.domain, files=files
         )
 
         session_id = result.get("session_id") or manager.session_state.get("session_id")
@@ -113,6 +113,7 @@ async def start_validation_session(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.post("/continue", response_model=Dict[str, Any])
 async def continue_validation_session(
     request: AnswerRequest,
@@ -125,7 +126,7 @@ async def continue_validation_session(
         select(DataAdequacySession).where(
             DataAdequacySession.session_id == session_id,
             DataAdequacySession.owner_id == user.user_id,
-            DataAdequacySession.is_deleted == False,  # noqa: E712
+            DataAdequacySession.is_deleted.is_(False),  # noqa: E712
         )
     )
     session = res.scalars().first()
@@ -133,6 +134,7 @@ async def continue_validation_session(
         raise HTTPException(status_code=404, detail="Session not found")
 
     from app.agents.data_adequacy.manager import DataAdequacyManager
+
     manager = DataAdequacyManager()
     manager.session_state = session.state or {}
     manager.llm_call_count = int(session.llm_calls or 0)
@@ -158,14 +160,18 @@ async def continue_validation_session(
                 select(Dataset).where(
                     Dataset.id == session.dataset_id,
                     Dataset.owner_id == user.user_id,
-                    Dataset.is_deleted == False,  # noqa: E712
+                    Dataset.is_deleted.is_(False),  # noqa: E712
                 )
             )
             dataset = ds_res.scalars().first()
 
             score: float | None = None
             try:
-                score = float(result.get("composite_score")) if result.get("composite_score") is not None else None
+                score = (
+                    float(result.get("composite_score"))
+                    if result.get("composite_score") is not None
+                    else None
+                )
             except Exception:
                 score = None
 
@@ -174,7 +180,9 @@ async def continue_validation_session(
                 "readiness_level": result.get("readiness_level"),
                 "composite_score": score,
                 "executive_summary": result.get("executive_summary") or result.get("summary"),
-                "top_recommendations": result.get("top_recommendations") or result.get("recommendations") or [],
+                "top_recommendations": result.get("top_recommendations")
+                or result.get("recommendations")
+                or [],
                 "next_steps": result.get("next_steps") or [],
                 "updated_at": datetime.utcnow().isoformat(),
             }
@@ -182,8 +190,14 @@ async def continue_validation_session(
             dataset_version_hash = None
             if isinstance(session.state, dict):
                 dataset_version_hash = session.state.get("dataset_version_hash")
-            if dataset_version_hash is None and dataset is not None and isinstance(getattr(dataset, "profile_report", None), dict):
-                dataset_version_hash = str(dataset.profile_report.get("file_hash") or "").strip() or None
+            if (
+                dataset_version_hash is None
+                and dataset is not None
+                and isinstance(getattr(dataset, "profile_report", None), dict)
+            ):
+                dataset_version_hash = (
+                    str(dataset.profile_report.get("file_hash") or "").strip() or None
+                )
 
             if dataset is not None:
                 if score is not None:
@@ -197,7 +211,7 @@ async def continue_validation_session(
                         DatasetVersion.dataset_id == dataset.id,
                         DatasetVersion.owner_id == user.user_id,
                         DatasetVersion.version_hash == dataset_version_hash,
-                        DatasetVersion.is_deleted == False,  # noqa: E712
+                        DatasetVersion.is_deleted.is_(False),  # noqa: E712
                     )
                 )
                 ver = ver_res.scalars().first()
@@ -287,6 +301,7 @@ async def continue_validation_session(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/status/{session_id}", response_model=Dict[str, Any])
 async def get_session_status(
     session_id: str,
@@ -298,7 +313,7 @@ async def get_session_status(
         select(DataAdequacySession).where(
             DataAdequacySession.session_id == session_id,
             DataAdequacySession.owner_id == user.user_id,
-            DataAdequacySession.is_deleted == False,  # noqa: E712
+            DataAdequacySession.is_deleted.is_(False),  # noqa: E712
         )
     )
     session = res.scalars().first()
@@ -306,6 +321,7 @@ async def get_session_status(
         raise HTTPException(status_code=404, detail="Session not found")
 
     from app.agents.data_adequacy.manager import DataAdequacyManager
+
     manager = DataAdequacyManager()
     manager.session_state = session.state or {}
     manager.llm_call_count = int(session.llm_calls or 0)
@@ -313,10 +329,12 @@ async def get_session_status(
     status["status"] = session.status.value
     return status
 
+
 @router.get("/domains", response_model=List[str])
 async def get_supported_domains(user: AuthUser = Depends(require_permission(Permission.READ_DATA))):
     """Get list of supported domains."""
     from app.agents.data_adequacy.config import config
+
     return list(config.DOMAIN_CONFIGS.keys())
 
 
@@ -332,7 +350,7 @@ async def get_latest_quality_session(
         .where(
             DataAdequacySession.owner_id == user.user_id,
             DataAdequacySession.dataset_id == dataset_id,
-            DataAdequacySession.is_deleted == False,  # noqa: E712
+            DataAdequacySession.is_deleted.is_(False),  # noqa: E712
         )
         .order_by(DataAdequacySession.created_at.desc())
         .limit(1)
@@ -343,7 +361,9 @@ async def get_latest_quality_session(
 
     state = sess.state or {}
     agent_results = state.get("agent_results") if isinstance(state, dict) else None
-    validation = (agent_results or {}).get("validation") if isinstance(agent_results, dict) else None
+    validation = (
+        (agent_results or {}).get("validation") if isinstance(agent_results, dict) else None
+    )
     if not isinstance(validation, dict):
         validation = {}
 

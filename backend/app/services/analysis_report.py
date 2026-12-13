@@ -7,7 +7,7 @@ import pandas as pd
 
 from app.core.serialization import to_jsonable
 from app.models import Analysis
-from app.services.report_generator import Report, ReportType, ReportFormat, get_report_engine
+from app.services.report_generator import Report, ReportFormat, ReportType, get_report_engine
 
 
 def _safe_json(obj: Any) -> str:
@@ -20,7 +20,9 @@ def _safe_json(obj: Any) -> str:
             return str(obj)
 
 
-def _truncate_preview_rows(rows: list[dict[str, Any]], *, max_rows: int = 5, max_columns: int = 12) -> pd.DataFrame:
+def _truncate_preview_rows(
+    rows: list[dict[str, Any]], *, max_rows: int = 5, max_columns: int = 12
+) -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows[:max_rows])
@@ -35,7 +37,11 @@ def build_report_from_analysis(analysis: Analysis) -> Report:
 
     run_meta = results.get("run_meta") if isinstance(results.get("run_meta"), dict) else {}
     takeaways = results.get("takeaways") if isinstance(results.get("takeaways"), list) else []
-    suggested_prompts = results.get("suggested_prompts") if isinstance(results.get("suggested_prompts"), list) else []
+    suggested_prompts = (
+        results.get("suggested_prompts")
+        if isinstance(results.get("suggested_prompts"), list)
+        else []
+    )
     steps = results.get("steps") if isinstance(results.get("steps"), list) else []
     insights = analysis.insights if isinstance(getattr(analysis, "insights", None), list) else []
 
@@ -153,7 +159,9 @@ def build_report_from_analysis(analysis: Analysis) -> Report:
                 continue
 
             preview = a.get("preview") if isinstance(a.get("preview"), dict) else {}
-            preview_rows = preview.get("preview_rows") if isinstance(preview.get("preview_rows"), list) else []
+            preview_rows = (
+                preview.get("preview_rows") if isinstance(preview.get("preview_rows"), list) else []
+            )
             if not preview_rows:
                 continue
 
@@ -171,7 +179,9 @@ def build_report_from_analysis(analysis: Analysis) -> Report:
 
     if artifact_rows:
         df = pd.DataFrame(artifact_rows).head(500)
-        report.add_section("Artifact Index", "Artifacts produced by this run (downloadable):", "table", df)
+        report.add_section(
+            "Artifact Index", "Artifacts produced by this run (downloadable):", "table", df
+        )
 
     return report
 

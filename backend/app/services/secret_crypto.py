@@ -56,4 +56,3 @@ def decrypt_secret(token: Optional[str]) -> Optional[str]:
         return f.decrypt(token.encode("utf-8")).decode("utf-8")
     except InvalidToken as e:
         raise ValueError("Invalid encrypted secret") from e
-

@@ -14,7 +14,9 @@ from app.services.data_ingestion import DataIngestionService, FileFormat
 logger = get_logger(__name__)
 
 
-def _reservoir_sample_frames(frames: list[pd.DataFrame], k: int, *, random_state: int = 42) -> pd.DataFrame:
+def _reservoir_sample_frames(
+    frames: list[pd.DataFrame], k: int, *, random_state: int = 42
+) -> pd.DataFrame:
     """Combine chunked frames with reservoir sampling to cap memory."""
     if not frames:
         return pd.DataFrame()

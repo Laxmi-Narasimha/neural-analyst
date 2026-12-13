@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Database Connections API
-# Persistent external connections with encrypted secrets + read-only query guardrails.
+"""Saved connections to external databases. Secrets are encrypted; queries are read-only."""
 
 from __future__ import annotations
 
@@ -27,8 +26,14 @@ from app.services.database import get_db_session
 from app.services.external_connection_runtime import (
     ConnectionRuntimeConfig,
     ConnectionRuntimeError,
+)
+from app.services.external_connection_runtime import (
     list_tables as runtime_list_tables,
+)
+from app.services.external_connection_runtime import (
     run_query as runtime_run_query,
+)
+from app.services.external_connection_runtime import (
     test_connection as runtime_test_connection,
 )
 from app.services.secret_crypto import decrypt_secret, encrypt_secret
@@ -125,12 +130,14 @@ def _runtime_cfg(conn: ExternalConnection) -> ConnectionRuntimeConfig:
     )
 
 
-async def _get_connection(db: AsyncSession, *, owner_id: UUID, connection_id: UUID) -> ExternalConnection:
+async def _get_connection(
+    db: AsyncSession, *, owner_id: UUID, connection_id: UUID
+) -> ExternalConnection:
     result = await db.execute(
         select(ExternalConnection).where(
             ExternalConnection.id == connection_id,
             ExternalConnection.owner_id == owner_id,
-            ExternalConnection.is_deleted == False,  # noqa: E712
+            ExternalConnection.is_deleted.is_(False),  # noqa: E712
         )
     )
     conn = result.scalars().first()
@@ -215,7 +222,7 @@ async def list_connections(
         select(ExternalConnection)
         .where(
             ExternalConnection.owner_id == user.user_id,
-            ExternalConnection.is_deleted == False,  # noqa: E712
+            ExternalConnection.is_deleted.is_(False),  # noqa: E712
         )
         .order_by(ExternalConnection.created_at.desc())
     )
@@ -340,7 +347,9 @@ async def test_connection(
         conn.last_tested = datetime.utcnow()
         conn.updated_by = user.user_id
         await db.commit()
-        return TestConnectionResponse(success=True, message="Connection successful", latency_ms=float(latency))
+        return TestConnectionResponse(
+            success=True, message="Connection successful", latency_ms=float(latency)
+        )
     except Exception as e:
         conn.status = "failed"
         conn.last_tested = datetime.utcnow()

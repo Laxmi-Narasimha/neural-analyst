@@ -1,4 +1,4 @@
-from app.services.system_info_service import build_system_info, _detect_llm_provider, _llm_ready
+from app.services.system_info_service import _detect_llm_provider, _llm_ready, build_system_info
 
 
 def test_detect_llm_provider_ollama():

@@ -1,13 +1,11 @@
-# AI Enterprise Data Analyst - Artifact API Routes
-# List/search indexed artifacts (reports, tables, metrics) created by safe compute.
+"""List, preview and download saved artifacts (tables, charts, reports, metrics)."""
 
 from __future__ import annotations
 
-from typing import Any, Optional
-from uuid import UUID
-
 import asyncio
 import time
+from typing import TYPE_CHECKING, Any, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -22,13 +20,17 @@ from app.api.schemas import (
     PaginatedResponse,
     PaginationMeta,
 )
+from app.compute.artifacts import ArtifactStore
 from app.core.exceptions import DataNotFoundException
 from app.core.redaction import mask_pii_rows, mask_preview
-from app.models import Artifact as ArtifactModel, ArtifactType as ModelArtifactType
+from app.models import Artifact as ArtifactModel
+from app.models import ArtifactType as ModelArtifactType
 from app.models import Dataset as DatasetModel
 from app.services.auth_service import AuthUser, Permission
 from app.services.database import get_db_session
-from app.compute.artifacts import ArtifactStore
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 router = APIRouter()
 
@@ -60,11 +62,13 @@ def _extract_pii_columns(schema_info: Any) -> set[str]:
     return out
 
 
-async def _pii_columns_for_dataset(db: AsyncSession, *, dataset_id: UUID, owner_id: UUID) -> set[str]:
+async def _pii_columns_for_dataset(
+    db: AsyncSession, *, dataset_id: UUID, owner_id: UUID
+) -> set[str]:
     q = select(DatasetModel).where(
         DatasetModel.id == dataset_id,
         DatasetModel.owner_id == owner_id,
-        DatasetModel.is_deleted == False,  # noqa: E712
+        DatasetModel.is_deleted.is_(False),  # noqa: E712
     )
     ds = (await db.execute(q)).scalars().first()
     if ds is None:
@@ -72,7 +76,9 @@ async def _pii_columns_for_dataset(db: AsyncSession, *, dataset_id: UUID, owner_
     return _extract_pii_columns(getattr(ds, "schema_info", None) or {})
 
 
-def _artifact_to_response(a: ArtifactModel, *, pii_columns: set[str] | None = None) -> ArtifactResponse:
+def _artifact_to_response(
+    a: ArtifactModel, *, pii_columns: set[str] | None = None
+) -> ArtifactResponse:
     pii_columns = pii_columns or set()
     preview = a.preview or {}
     if pii_columns and a.artifact_type == ModelArtifactType.TABLE and isinstance(preview, dict):
@@ -109,7 +115,7 @@ async def list_artifacts(
 
     q = select(ArtifactModel).where(
         ArtifactModel.owner_id == user.user_id,
-        ArtifactModel.is_deleted == False,  # noqa: E712
+        ArtifactModel.is_deleted.is_(False),  # noqa: E712
     )
 
     if artifact_type is not None:
@@ -134,7 +140,9 @@ async def list_artifacts(
         if did in pii_cache:
             continue
         try:
-            pii_cache[did] = await _pii_columns_for_dataset(db, dataset_id=did, owner_id=user.user_id)
+            pii_cache[did] = await _pii_columns_for_dataset(
+                db, dataset_id=did, owner_id=user.user_id
+            )
         except Exception:
             pii_cache[did] = set()
 
@@ -170,7 +178,7 @@ async def get_artifact(
     q = select(ArtifactModel).where(
         ArtifactModel.id == artifact_id,
         ArtifactModel.owner_id == user.user_id,
-        ArtifactModel.is_deleted == False,  # noqa: E712
+        ArtifactModel.is_deleted.is_(False),  # noqa: E712
     )
     artifact = (await db.execute(q)).scalars().first()
     if artifact is None:
@@ -178,13 +186,17 @@ async def get_artifact(
     pii_cols: set[str] = set()
     try:
         if artifact.dataset_id is not None:
-            pii_cols = await _pii_columns_for_dataset(db, dataset_id=artifact.dataset_id, owner_id=user.user_id)
+            pii_cols = await _pii_columns_for_dataset(
+                db, dataset_id=artifact.dataset_id, owner_id=user.user_id
+            )
     except Exception:
         pii_cols = set()
     return APIResponse.success(data=_artifact_to_response(artifact, pii_columns=pii_cols))
 
 
-def _run_duckdb_slice_sync(*, data_path: str, data_format: str, offset: int, limit: int) -> tuple[list[str], list[dict[str, Any]], float]:
+def _run_duckdb_slice_sync(
+    *, data_path: str, data_format: str, offset: int, limit: int
+) -> tuple[list[str], list[dict[str, Any]], float]:
     import duckdb
 
     def _quote(value: str) -> str:
@@ -228,8 +240,11 @@ def _load_table_df(*, data_path: str, data_format: str) -> "pd.DataFrame":
     raise ValueError(f"unsupported table data_format: {fmt}")
 
 
-def _run_sqlite_slice_sync(*, data_path: str, data_format: str, offset: int, limit: int) -> tuple[list[str], list[dict[str, Any]], float]:
+def _run_sqlite_slice_sync(
+    *, data_path: str, data_format: str, offset: int, limit: int
+) -> tuple[list[str], list[dict[str, Any]], float]:
     import sqlite3
+
     import pandas as pd
 
     src_df = _load_table_df(data_path=data_path, data_format=data_format)
@@ -253,18 +268,26 @@ def _run_sqlite_slice_sync(*, data_path: str, data_format: str, offset: int, lim
             pass
 
 
-def _run_table_slice_sync(*, data_path: str, data_format: str, offset: int, limit: int) -> tuple[list[str], list[dict[str, Any]], float]:
+def _run_table_slice_sync(
+    *, data_path: str, data_format: str, offset: int, limit: int
+) -> tuple[list[str], list[dict[str, Any]], float]:
     try:
-        return _run_duckdb_slice_sync(data_path=data_path, data_format=data_format, offset=offset, limit=limit)
+        return _run_duckdb_slice_sync(
+            data_path=data_path, data_format=data_format, offset=offset, limit=limit
+        )
     except ModuleNotFoundError as e:
         name = str(getattr(e, "name", "") or "").lower()
         if name not in {"duckdb", "_duckdb"} and "duckdb" not in str(e).lower():
             raise
-        return _run_sqlite_slice_sync(data_path=data_path, data_format=data_format, offset=offset, limit=limit)
+        return _run_sqlite_slice_sync(
+            data_path=data_path, data_format=data_format, offset=offset, limit=limit
+        )
     except ImportError as e:
         if "duckdb" not in str(e).lower():
             raise
-        return _run_sqlite_slice_sync(data_path=data_path, data_format=data_format, offset=offset, limit=limit)
+        return _run_sqlite_slice_sync(
+            data_path=data_path, data_format=data_format, offset=offset, limit=limit
+        )
 
 
 @router.get(
@@ -283,7 +306,7 @@ async def get_artifact_rows(
     q = select(ArtifactModel).where(
         ArtifactModel.id == artifact_id,
         ArtifactModel.owner_id == user.user_id,
-        ArtifactModel.is_deleted == False,  # noqa: E712
+        ArtifactModel.is_deleted.is_(False),  # noqa: E712
     )
     artifact = (await db.execute(q)).scalars().first()
     if artifact is None:
@@ -338,7 +361,9 @@ async def get_artifact_rows(
     pii_cols: set[str] = set()
     try:
         if artifact.dataset_id is not None:
-            pii_cols = await _pii_columns_for_dataset(db, dataset_id=artifact.dataset_id, owner_id=user.user_id)
+            pii_cols = await _pii_columns_for_dataset(
+                db, dataset_id=artifact.dataset_id, owner_id=user.user_id
+            )
     except Exception:
         pii_cols = set()
 

@@ -1,4 +1,4 @@
-"""Neural Analyst demo: one command to set up, verify and run the interview demo.
+"""Load the sample datasets, serve the app on them, and verify its answers.
 
 Run from backend with the backend's virtual environment:
 
@@ -38,13 +38,6 @@ def _say(text: str = "") -> None:
 
 def _quiet_logs() -> None:
     os.environ.setdefault("LOG_LEVEL", "WARNING")
-    try:
-        from loguru import logger
-
-        logger.remove()
-        logger.add(sys.stderr, level="WARNING")
-    except Exception:
-        pass
 
 
 def _llm_status() -> tuple[bool, str]:
@@ -58,16 +51,14 @@ def _llm_status() -> tuple[bool, str]:
         model = os.getenv("LLM_PLANNER_MODEL") or settings.llm_planner_model or settings.llm_model
         key = settings.openai.api_key
         if key is None or not key.get_secret_value().strip():
-            if not any(os.getenv(k) for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OLLAMA_BASE_URL")):
+            if not any(
+                os.getenv(k) for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OLLAMA_BASE_URL")
+            ):
                 return False, "no LLM API key is configured (set OPENAI_API_KEY in backend/.env)"
         return True, f"planner model {model}"
     except Exception as e:  # pragma: no cover - configuration problems are reported, not raised
         return False, f"LLM configuration could not be read ({e})"
 
-
-# ---------------------------------------------------------------------------
-# seed
-# ---------------------------------------------------------------------------
 
 async def seed(url: str | None = None) -> dict[str, str]:
     from demo import client as c
@@ -93,10 +84,6 @@ async def seed(url: str | None = None) -> dict[str, str]:
         return ids
 
 
-# ---------------------------------------------------------------------------
-# check
-# ---------------------------------------------------------------------------
-
 async def check(url: str | None = None, *, llm: bool = True) -> bool:
     from demo import client as c
     from demo.script import DEMO
@@ -111,8 +98,16 @@ async def check(url: str | None = None, *, llm: bool = True) -> bool:
                 t0 = time.perf_counter()
                 answer = await c.chat(client, ids[step.dataset], step.question)
                 graceful = bool(str(answer.get("content") or "").strip())
-                results.append((label, SKIP if graceful else FAIL, time.perf_counter() - t0,
-                                "needs the LLM planner; answered with a clear message" if graceful else "empty answer"))
+                results.append(
+                    (
+                        label,
+                        SKIP if graceful else FAIL,
+                        time.perf_counter() - t0,
+                        "needs the LLM planner; answered with a clear message"
+                        if graceful
+                        else "empty answer",
+                    )
+                )
                 continue
             t0 = time.perf_counter()
             try:
@@ -131,7 +126,11 @@ async def check(url: str | None = None, *, llm: bool = True) -> bool:
                 problems.append("answer lacks " + "; ".join(repr(m) for m in missing[:3]))
             if step.operator == "ml_score" and not problems:
                 problems += await _check_download(client, answer)
-            detail = "; ".join(problems) if problems else (content.splitlines()[0][:90] if content else "")
+            detail = (
+                "; ".join(problems)
+                if problems
+                else (content.splitlines()[0][:90] if content else "")
+            )
             results.append((label, FAIL if problems else OK, took, detail))
             if problems:
                 _say(f"\n--- answer to {step.question!r} ---\n{content[:1200]}\n---")
@@ -141,11 +140,12 @@ async def check(url: str | None = None, *, llm: bool = True) -> bool:
         _say(f"{state}  {took:5.1f}s  {label}")
         if detail:
             _say(f"              {detail}")
-    failed = [r for r in results if r[1] == FAIL]
-    _say("")
-    _say(f"{len(results) - len(failed)}/{len(results)} demo steps passed." if not failed
-         else f"{len(failed)} of {len(results)} demo steps FAILED. Fix these before demoing.")
-    return not failed
+    counts = {state: sum(r[1] == state for r in results) for state in (OK, SKIP, FAIL)}
+    summary = f"{counts[OK]} passed, {counts[FAIL]} failed"
+    if counts[SKIP]:
+        summary += f", {counts[SKIP]} skipped (they need a language model)"
+    _say(f"\n{summary}")
+    return not counts[FAIL]
 
 
 async def _check_download(client, answer: dict) -> list[str]:
@@ -160,10 +160,6 @@ async def _check_download(client, answer: dict) -> list[str]:
     return ["no predictions table was attached"]
 
 
-# ---------------------------------------------------------------------------
-# serve
-# ---------------------------------------------------------------------------
-
 def _frontend_needs_build() -> bool:
     build_id = FRONTEND / ".next" / "BUILD_ID"
     if not build_id.exists():
@@ -172,7 +168,9 @@ def _frontend_needs_build() -> bool:
     marker = FRONTEND / ".next" / "demo-api-url"
     if not marker.exists():
         return True
-    newest = max((p.stat().st_mtime for p in (FRONTEND / "src").rglob("*") if p.is_file()), default=0)
+    newest = max(
+        (p.stat().st_mtime for p in (FRONTEND / "src").rglob("*") if p.is_file()), default=0
+    )
     return newest > built
 
 
@@ -205,7 +203,12 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
     asyncio.run(seed())
 
     api_url = f"http://localhost:{backend_port}/api/v1"
-    env = {**os.environ, **demo_env(), "NEXT_PUBLIC_API_URL": api_url, "NEXT_PUBLIC_PRIVATE_BETA": "true"}
+    env = {
+        **os.environ,
+        **demo_env(),
+        "NEXT_PUBLIC_API_URL": api_url,
+        "NEXT_PUBLIC_PRIVATE_BETA": "true",
+    }
     if not dev and _frontend_needs_build():
         _say("Building the frontend for a fast, stable demo (about a minute, first run only)...")
         subprocess.run([npm, "run", "build"], cwd=FRONTEND, env=env, check=True)
@@ -213,9 +216,22 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
 
     procs = []
     try:
-        procs.append(subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(backend_port)],
-            cwd=BACKEND, env=env))
+        procs.append(
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "app.main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(backend_port),
+                ],
+                cwd=BACKEND,
+                env=env,
+            )
+        )
         if not _wait_for(f"http://127.0.0.1:{backend_port}/health", 90):
             _say("The backend did not start; see the log above.")
             return 1
@@ -249,9 +265,13 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
 
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m demo", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="python -m demo",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("seed", help="load demo datasets and train the churn model")
     s.add_argument("--url", help="seed a running backend instead of the demo workspace")
@@ -261,10 +281,14 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("serve", help="seed, then run backend and frontend for the demo")
     v.add_argument("--backend-port", type=int, default=8000)
     v.add_argument("--frontend-port", type=int, default=3002)
-    v.add_argument("--dev", action="store_true", help="frontend in dev mode (slower first page loads)")
+    v.add_argument(
+        "--dev", action="store_true", help="frontend in dev mode (slower first page loads)"
+    )
     a = sub.add_parser("api", help="seed, then run only the backend on the demo workspace")
     a.add_argument("--port", type=int, default=8000)
-    c.add_argument("--repeat", type=int, default=1, help="run the whole check N times (catches flaky planning)")
+    c.add_argument(
+        "--repeat", type=int, default=1, help="run the whole check N times (catches flaky planning)"
+    )
     sub.add_parser("reset", help="delete the demo workspace")
     args = parser.parse_args(argv)
 

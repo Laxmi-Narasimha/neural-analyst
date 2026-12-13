@@ -183,7 +183,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
 
             errors = str(params.get("errors") or "raise").strip().lower()
             if errors not in {"raise", "coerce"}:
-                raise DatasetTransformError("type_convert: params.errors must be 'raise' or 'coerce'")
+                raise DatasetTransformError(
+                    "type_convert: params.errors must be 'raise' or 'coerce'"
+                )
 
             before_dtype = str(out[column].dtype)
             before_nulls = int(out[column].isna().sum())
@@ -232,7 +234,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                 raise DatasetTransformError("fill_missing: params.columns is required")
             _require_columns(out, columns, op=op)
 
-            strategy = str(params.get("strategy") or params.get("method") or "constant").strip().lower()
+            strategy = (
+                str(params.get("strategy") or params.get("method") or "constant").strip().lower()
+            )
             if strategy not in {"constant", "mean", "median", "mode", "ffill", "bfill"}:
                 raise DatasetTransformError(
                     "fill_missing: params.strategy must be one of constant|mean|median|mode|ffill|bfill"
@@ -249,7 +253,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
 
                 if strategy == "constant":
                     if "value" not in params:
-                        raise DatasetTransformError("fill_missing: params.value is required for constant strategy")
+                        raise DatasetTransformError(
+                            "fill_missing: params.value is required for constant strategy"
+                        )
                     out[col] = s.fillna(params.get("value"))
                 elif strategy == "mean":
                     out[col] = s.fillna(pd.to_numeric(s, errors="coerce").mean())
@@ -258,7 +264,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                 elif strategy == "mode":
                     mode = s.mode(dropna=True)
                     if mode.empty:
-                        warnings.append(f"fill_missing: no mode for column '{col}', leaving nulls unchanged")
+                        warnings.append(
+                            f"fill_missing: no mode for column '{col}', leaving nulls unchanged"
+                        )
                         per_col.append({"column": col, "filled": 0})
                         continue
                     out[col] = s.fillna(mode.iloc[0])
@@ -270,9 +278,18 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                 after = int(out[col].isna().sum())
                 filled = max(before - after, 0)
                 filled_total += filled
-                per_col.append({"column": col, "filled": filled, "before_nulls": before, "after_nulls": after})
+                per_col.append(
+                    {"column": col, "filled": filled, "before_nulls": before, "after_nulls": after}
+                )
 
-            step_metrics.update({"columns": columns, "strategy": strategy, "filled": filled_total, "per_column": per_col})
+            step_metrics.update(
+                {
+                    "columns": columns,
+                    "strategy": strategy,
+                    "filled": filled_total,
+                    "per_column": per_col,
+                }
+            )
 
         elif op == "drop_missing":
             columns = _as_list(params.get("columns") or params.get("column"))
@@ -288,7 +305,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             else:
                 out = out.dropna(how=how)
             after = int(out.shape[0])
-            step_metrics.update({"how": how, "columns": columns, "rows_dropped": max(before - after, 0)})
+            step_metrics.update(
+                {"how": how, "columns": columns, "rows_dropped": max(before - after, 0)}
+            )
 
         elif op == "deduplicate":
             subset = _as_list(params.get("subset") or params.get("columns"))
@@ -302,7 +321,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             before = int(out.shape[0])
             out = out.drop_duplicates(subset=subset or None, keep=keep)
             after = int(out.shape[0])
-            step_metrics.update({"subset": subset, "keep": keep, "rows_removed": max(before - after, 0)})
+            step_metrics.update(
+                {"subset": subset, "keep": keep, "rows_removed": max(before - after, 0)}
+            )
 
         elif op == "string_normalize":
             columns = _as_list(params.get("columns") or params.get("column"))
@@ -315,7 +336,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             lowercase = bool(params.get("lowercase", False))
             uppercase = bool(params.get("uppercase", False))
             if lowercase and uppercase:
-                raise DatasetTransformError("string_normalize: lowercase and uppercase are mutually exclusive")
+                raise DatasetTransformError(
+                    "string_normalize: lowercase and uppercase are mutually exclusive"
+                )
             strip_chars = params.get("strip_chars")
             strip_chars = str(strip_chars) if strip_chars is not None else None
 
@@ -335,15 +358,21 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                     s = s.str.upper()
                 for rep in regex_replacements:
                     if not isinstance(rep, dict):
-                        raise DatasetTransformError("string_normalize: regex_replace items must be objects")
+                        raise DatasetTransformError(
+                            "string_normalize: regex_replace items must be objects"
+                        )
                     pattern = rep.get("pattern")
                     repl = rep.get("repl", "")
                     if pattern is None:
-                        raise DatasetTransformError("string_normalize: regex_replace.pattern is required")
+                        raise DatasetTransformError(
+                            "string_normalize: regex_replace.pattern is required"
+                        )
                     s = s.str.replace(str(pattern), str(repl), regex=True)
                 out[col] = s
 
-            step_metrics.update({"columns": columns, "trim": trim, "lowercase": lowercase, "uppercase": uppercase})
+            step_metrics.update(
+                {"columns": columns, "trim": trim, "lowercase": lowercase, "uppercase": uppercase}
+            )
 
         elif op == "drop_columns":
             columns = _as_list(params.get("columns") or params.get("column"))
@@ -357,7 +386,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
         elif op == "rename_columns":
             mapping = params.get("mapping") or params.get("columns") or params.get("rename")
             if not isinstance(mapping, dict) or not mapping:
-                raise DatasetTransformError("rename_columns: params.mapping must be a non-empty object")
+                raise DatasetTransformError(
+                    "rename_columns: params.mapping must be a non-empty object"
+                )
 
             src_cols = [str(k) for k in mapping.keys()]
             _require_columns(out, src_cols, op=op)
@@ -384,7 +415,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                     }
                 ]
             if not isinstance(conditions, list) or not conditions:
-                raise DatasetTransformError("filter_rows: params.conditions must be a non-empty list")
+                raise DatasetTransformError(
+                    "filter_rows: params.conditions must be a non-empty list"
+                )
 
             combine = str(params.get("combine") or "all").strip().lower()
             if combine not in {"all", "any"}:
@@ -427,7 +460,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             ascending_raw = params.get("ascending", True)
             if isinstance(ascending_raw, list):
                 if len(ascending_raw) != len(columns):
-                    raise DatasetTransformError("sort_rows: ascending list must match columns length")
+                    raise DatasetTransformError(
+                        "sort_rows: ascending list must match columns length"
+                    )
                 ascending = [bool(v) for v in ascending_raw]
             else:
                 ascending = bool(ascending_raw)
@@ -436,11 +471,15 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             if na_position not in {"first", "last"}:
                 raise DatasetTransformError("sort_rows: na_position must be first|last")
 
-            out = out.sort_values(by=columns, ascending=ascending, na_position=na_position, kind="mergesort")
+            out = out.sort_values(
+                by=columns, ascending=ascending, na_position=na_position, kind="mergesort"
+            )
             if bool(params.get("reset_index", False)):
                 out = out.reset_index(drop=True)
 
-            step_metrics.update({"columns": columns, "ascending": ascending, "na_position": na_position})
+            step_metrics.update(
+                {"columns": columns, "ascending": ascending, "na_position": na_position}
+            )
 
         elif op == "limit_rows":
             n = params.get("n")
@@ -478,14 +517,27 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             fmt = str(fmt) if fmt else None
             ts = pd.to_datetime(out[column], errors="coerce", format=fmt)
             if ts.notna().sum() == 0:
-                raise DatasetTransformError("time_features: no parseable datetime values in source column")
+                raise DatasetTransformError(
+                    "time_features: no parseable datetime values in source column"
+                )
 
             feature_set = params.get("features")
             if not isinstance(feature_set, list) or not feature_set:
-                feature_set = ["year", "quarter", "month", "week", "day", "day_of_week", "is_weekend", "hour"]
+                feature_set = [
+                    "year",
+                    "quarter",
+                    "month",
+                    "week",
+                    "day",
+                    "day_of_week",
+                    "is_weekend",
+                    "hour",
+                ]
             features = [str(f).strip().lower() for f in feature_set if str(f).strip()]
             if not features:
-                raise DatasetTransformError("time_features: params.features must include at least one feature")
+                raise DatasetTransformError(
+                    "time_features: params.features must include at least one feature"
+                )
 
             prefix = params.get("prefix")
             if prefix is None:
@@ -566,7 +618,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
             if strategy == "quantile":
                 binned = pd.qcut(s_num, q=bins, duplicates="drop")
             else:
-                binned = pd.cut(s_num, bins=bins, include_lowest=bool(params.get("include_lowest", True)))
+                binned = pd.cut(
+                    s_num, bins=bins, include_lowest=bool(params.get("include_lowest", True))
+                )
 
             output_mode = str(params.get("output") or "labels").strip().lower()
             if output_mode == "codes":
@@ -623,7 +677,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                     lower_q = float(params.get("lower_quantile", 0.01))
                     upper_q = float(params.get("upper_quantile", 0.99))
                     if not (0.0 <= lower_q < upper_q <= 1.0):
-                        raise DatasetTransformError("clip_outliers: quantiles must satisfy 0<=lower<upper<=1")
+                        raise DatasetTransformError(
+                            "clip_outliers: quantiles must satisfy 0<=lower<upper<=1"
+                        )
                     lower = float(non_null.quantile(lower_q))
                     upper = float(non_null.quantile(upper_q))
 
@@ -674,11 +730,15 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
 
             strategy = str(params.get("strategy") or "label").strip().lower()
             if strategy not in {"label", "one_hot"}:
-                raise DatasetTransformError("encode_categorical: params.strategy must be label|one_hot")
+                raise DatasetTransformError(
+                    "encode_categorical: params.strategy must be label|one_hot"
+                )
 
             max_categories = int(params.get("max_categories", 100))
             if max_categories < 2 or max_categories > 1000:
-                raise DatasetTransformError("encode_categorical: params.max_categories must be between 2 and 1000")
+                raise DatasetTransformError(
+                    "encode_categorical: params.max_categories must be between 2 and 1000"
+                )
 
             drop_original = bool(params.get("drop_original", False))
             encoded_suffix = str(params.get("encoded_suffix") or "_encoded")
@@ -702,7 +762,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
                     encoded = s.map(mapping).astype("Int64")
                     target_col = col if drop_original else f"{col}{encoded_suffix}"
                     if not target_col:
-                        raise DatasetTransformError("encode_categorical: output column name cannot be empty")
+                        raise DatasetTransformError(
+                            "encode_categorical: output column name cannot be empty"
+                        )
                     out[target_col] = encoded
                     if drop_original and target_col != col:
                         out = out.drop(columns=[col])
@@ -759,7 +821,9 @@ def apply_transform_steps(df: pd.DataFrame, steps: list[Any]) -> TransformOutput
     return TransformOutput(df=out, metrics=metrics, warnings=warnings)
 
 
-def build_preview_diff(*, before: pd.DataFrame, after: pd.DataFrame, preview_rows: int) -> dict[str, Any]:
+def build_preview_diff(
+    *, before: pd.DataFrame, after: pd.DataFrame, preview_rows: int
+) -> dict[str, Any]:
     before_cols = [str(c) for c in before.columns.tolist()]
     after_cols = [str(c) for c in after.columns.tolist()]
 

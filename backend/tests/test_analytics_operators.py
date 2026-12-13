@@ -3,7 +3,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pandas as pd
-import pytest
 
 from app.compute.operators.analytics import (
     ABTestScanOperator,

@@ -9,7 +9,8 @@ from typing import Any, Optional
 from app.core.config import NarratorMode, settings
 from app.core.logging import LogContext, get_logger
 from app.core.serialization import to_jsonable
-from app.services.llm_service import Message as LLMMessage, get_llm_service
+from app.services.llm_service import Message as LLMMessage
+from app.services.llm_service import get_llm_service
 
 logger = get_logger(__name__)
 
@@ -55,7 +56,6 @@ def build_deterministic_eda_narrative_markdown(
     steps: list[dict[str, Any]],
     max_artifacts: int = 40,
 ) -> str:
-    name = str(analysis_name or "Data Speaks").strip() or "Data Speaks"
     rm = _as_dict(run_meta)
     confidence = str(rm.get("confidence") or "unknown")
     dataset_version = str(rm.get("dataset_version") or "unknown")
@@ -70,12 +70,16 @@ def build_deterministic_eda_narrative_markdown(
     if sample_rows is not None:
         lines.append(f"- Sample rows requested: `{sample_rows}`")
     if scanned_rows is not None and dataset_rows is not None:
-        lines.append(f"- Rows scanned: `{scanned_rows}` out of `{dataset_rows}` ({_format_ratio(scan_ratio)})")
+        lines.append(
+            f"- Rows scanned: `{scanned_rows}` out of `{dataset_rows}` ({_format_ratio(scan_ratio)})"
+        )
     elif scanned_rows is not None:
         lines.append(f"- Rows scanned: `{scanned_rows}`")
     lines.append(f"- Confidence: **{confidence}**")
     lines.append("")
-    lines.append("> Evidence-first guarantee: any dataset-specific claim should be traceable to the artifacts below.")
+    lines.append(
+        "> Evidence-first guarantee: any dataset-specific claim should be traceable to the artifacts below."
+    )
     lines.append("")
 
     if takeaways:
@@ -241,7 +245,7 @@ class NarratorService:
         }
 
         system = (
-            "You are a premium AI data analyst narrator.\n"
+            "You write short narratives for a data analysis report.\n"
             "- You must only use the provided evidence summary.\n"
             "- You MUST NOT invent numbers, dates, or counts.\n"
             "- You MUST NOT include any digits (0-9) anywhere in your output.\n"
@@ -259,7 +263,10 @@ class NarratorService:
         t0 = time.perf_counter()
         try:
             resp = await llm.complete(
-                messages=[LLMMessage(role="system", content=system), LLMMessage(role="user", content=user)],
+                messages=[
+                    LLMMessage(role="system", content=system),
+                    LLMMessage(role="user", content=user),
+                ],
                 model=settings.narrator.model,
                 temperature=float(settings.narrator.temperature),
                 max_tokens=int(settings.narrator.max_tokens),
@@ -290,7 +297,9 @@ class NarratorService:
                 tokens=int(getattr(resp.usage, "total_tokens", 0) or 0),
             )
         except Exception as e:
-            logger.warning("LLM narrator failed; using deterministic narrative", context=context, error=str(e))
+            logger.warning(
+                "LLM narrator failed; using deterministic narrative", context=context, error=str(e)
+            )
             return NarrativeOutput(
                 markdown=deterministic,
                 source="deterministic",

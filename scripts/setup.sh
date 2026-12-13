@@ -12,7 +12,7 @@ fi
 cd "${ROOT_DIR}/backend"
 [[ -d .venv ]] || "${PYTHON_BIN}" -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 
 cd "${ROOT_DIR}/frontend"
 npm ci

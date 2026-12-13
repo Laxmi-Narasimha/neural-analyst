@@ -1,9 +1,26 @@
-# AI Enterprise Data Analyst - API Routes Package
 """API route exports."""
 
 from fastapi import APIRouter
 
-from app.api.routes import datasets, chat, analyses, auth, ml, analytics, connections, data_quality, data_speaks, jobs, dashboard, artifacts, metrics, shares, maintenance, billing, system
+from app.api.routes import (
+    analyses,
+    analytics,
+    artifacts,
+    auth,
+    billing,
+    chat,
+    connections,
+    dashboard,
+    data_quality,
+    data_speaks,
+    datasets,
+    jobs,
+    maintenance,
+    metrics,
+    ml,
+    shares,
+    system,
+)
 
 # Create main router
 api_router = APIRouter()
@@ -48,4 +65,3 @@ __all__ = [
     "billing",
     "system",
 ]
-

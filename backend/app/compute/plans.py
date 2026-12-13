@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 
-def eda_p0_plan() -> list[dict[str, Any]]:
+def first_look_plan() -> list[dict[str, Any]]:
     # A safe, fast, always-available default EDA plan for interactive runs.
     return [
         {"operator": "dataset_overview", "params": {}},
@@ -19,6 +19,9 @@ def eda_p0_plan() -> list[dict[str, Any]]:
         {"operator": "resample_aggregate", "params": {"freq": "M", "max_points": 200}},
         {"operator": "time_anomaly_scan", "params": {"freq": "M", "max_points": 200}},
         {"operator": "correlation_matrix", "params": {"max_columns": 25}},
-        {"operator": "association_scan", "params": {"max_categorical_columns": 20, "max_numeric_columns": 20, "max_pairs": 200}},
+        {
+            "operator": "association_scan",
+            "params": {"max_categorical_columns": 20, "max_numeric_columns": 20, "max_pairs": 200},
+        },
         {"operator": "outlier_scan", "params": {"max_columns": 25}},
     ]

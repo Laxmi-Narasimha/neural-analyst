@@ -84,10 +84,20 @@ CATALOG: dict[str, OperatorSpec] = {
             "employees/accounts' (count, with filters for the restriction); 'how many unique customers' "
             "(distinct_count). Prefer this for any single-number or per-group number question.",
             (
-                Param("value_column", "column", "Numeric measure (sum/mean/median/min/max), the column whose "
-                      "distinct values are counted (distinct_count), or omitted (count)", column_types=(ANY,)),
+                Param(
+                    "value_column",
+                    "column",
+                    "Numeric measure (sum/mean/median/min/max), the column whose "
+                    "distinct values are counted (distinct_count), or omitted (count)",
+                    column_types=(ANY,),
+                ),
                 Param("aggregation", "enum", "Aggregation", required=True, choices=AGGREGATIONS),
-                Param("group_by", "column", "Optional grouping column", column_types=(CATEGORICAL, ANY)),
+                Param(
+                    "group_by",
+                    "column",
+                    "Optional grouping column",
+                    column_types=(CATEGORICAL, ANY),
+                ),
             ),
         ),
         OperatorSpec(
@@ -97,10 +107,26 @@ CATALOG: dict[str, OperatorSpec] = {
             "Churn rate, return rate, attrition rate, conversion rate, win rate, '% of orders that ...', "
             "'what share of ...'. Rows where the column is empty are left out of the denominator.",
             (
-                Param("column", "column", "Column that marks the outcome", required=True, column_types=(ANY,)),
-                Param("positive_value", "value", "The value of that column that counts as the outcome, as it "
-                      "appears in the column's values", required=True),
-                Param("group_by", "column", "Optional grouping column", column_types=(CATEGORICAL, ANY)),
+                Param(
+                    "column",
+                    "column",
+                    "Column that marks the outcome",
+                    required=True,
+                    column_types=(ANY,),
+                ),
+                Param(
+                    "positive_value",
+                    "value",
+                    "The value of that column that counts as the outcome, as it "
+                    "appears in the column's values",
+                    required=True,
+                ),
+                Param(
+                    "group_by",
+                    "column",
+                    "Optional grouping column",
+                    column_types=(CATEGORICAL, ANY),
+                ),
                 Param("ascending", "bool", "True ranks the lowest rate first", default=False),
             ),
         ),
@@ -112,11 +138,32 @@ CATALOG: dict[str, OperatorSpec] = {
             "(numerator revenue, subtract cost, denominator revenue, as_percent), discount rate = discount / "
             "gross, conversion = orders / visits. Use when the metric divides one column by another.",
             (
-                Param("numerator_column", "column", "Numeric column summed on top", required=True, column_types=(NUMERIC,)),
-                Param("denominator_column", "column", "Numeric column summed below", required=True, column_types=(NUMERIC,)),
-                Param("subtract_column", "column", "Optional numeric column subtracted from the numerator total "
-                      "(margin: cost)", column_types=(NUMERIC,)),
-                Param("group_by", "column", "Optional grouping column", column_types=(CATEGORICAL, ANY)),
+                Param(
+                    "numerator_column",
+                    "column",
+                    "Numeric column summed on top",
+                    required=True,
+                    column_types=(NUMERIC,),
+                ),
+                Param(
+                    "denominator_column",
+                    "column",
+                    "Numeric column summed below",
+                    required=True,
+                    column_types=(NUMERIC,),
+                ),
+                Param(
+                    "subtract_column",
+                    "column",
+                    "Optional numeric column subtracted from the numerator total (margin: cost)",
+                    column_types=(NUMERIC,),
+                ),
+                Param(
+                    "group_by",
+                    "column",
+                    "Optional grouping column",
+                    column_types=(CATEGORICAL, ANY),
+                ),
                 Param("as_percent", "bool", "Multiply by 100", default=False),
                 Param("ascending", "bool", "True ranks the lowest first", default=False),
             ),
@@ -127,8 +174,19 @@ CATALOG: dict[str, OperatorSpec] = {
             "What share / percentage / mix / split of revenue (or orders) comes from each region, product, "
             "channel; contribution of each group to the total.",
             (
-                Param("group_by", "column", "Grouping column", required=True, column_types=(CATEGORICAL, ANY)),
-                Param("value_column", "column", "Numeric measure; omit to share the row count", column_types=(NUMERIC,)),
+                Param(
+                    "group_by",
+                    "column",
+                    "Grouping column",
+                    required=True,
+                    column_types=(CATEGORICAL, ANY),
+                ),
+                Param(
+                    "value_column",
+                    "column",
+                    "Numeric measure; omit to share the row count",
+                    column_types=(NUMERIC,),
+                ),
             ),
         ),
         OperatorSpec(
@@ -140,15 +198,48 @@ CATALOG: dict[str, OperatorSpec] = {
             "decline between periods, 'why did sales drop', 'what drove the increase' (use group_by on the "
             "dimension to explain). The two ranges are parameters: never also put them in filters.",
             (
-                Param("time_column", "column", "Date column that places rows in a period", required=True,
-                      column_types=(DATETIME,)),
-                Param("value_column", "column", "Numeric measure; omit when counting rows", column_types=(NUMERIC,)),
-                Param("aggregation", "enum", "sum, mean or count of rows", choices=("sum", "mean", "count"), default="sum"),
+                Param(
+                    "time_column",
+                    "column",
+                    "Date column that places rows in a period",
+                    required=True,
+                    column_types=(DATETIME,),
+                ),
+                Param(
+                    "value_column",
+                    "column",
+                    "Numeric measure; omit when counting rows",
+                    column_types=(NUMERIC,),
+                ),
+                Param(
+                    "aggregation",
+                    "enum",
+                    "sum, mean or count of rows",
+                    choices=("sum", "mean", "count"),
+                    default="sum",
+                ),
                 Param("current_start", "date", "First day of the current period", required=True),
-                Param("current_end", "date", "Day after the last day of the current period (exclusive)", required=True),
-                Param("previous_start", "date", "First day of the comparison period", required=True),
-                Param("previous_end", "date", "Day after the last day of the comparison period (exclusive)", required=True),
-                Param("group_by", "column", "Optional dimension to explain the change", column_types=(CATEGORICAL, ANY)),
+                Param(
+                    "current_end",
+                    "date",
+                    "Day after the last day of the current period (exclusive)",
+                    required=True,
+                ),
+                Param(
+                    "previous_start", "date", "First day of the comparison period", required=True
+                ),
+                Param(
+                    "previous_end",
+                    "date",
+                    "Day after the last day of the comparison period (exclusive)",
+                    required=True,
+                ),
+                Param(
+                    "group_by",
+                    "column",
+                    "Optional dimension to explain the change",
+                    column_types=(CATEGORICAL, ANY),
+                ),
             ),
         ),
         OperatorSpec(
@@ -157,10 +248,21 @@ CATALOG: dict[str, OperatorSpec] = {
             "Compare groups: which region/product/customer type has the highest or lowest average, total or "
             "count; rankings; 'top N by'.",
             (
-                Param("group_by", "column", "Grouping column", required=True, column_types=(CATEGORICAL, ANY)),
+                Param(
+                    "group_by",
+                    "column",
+                    "Grouping column",
+                    required=True,
+                    column_types=(CATEGORICAL, ANY),
+                ),
                 Param("value_column", "column", "Numeric measure", column_types=(NUMERIC,)),
-                Param("sort_by", "enum", "Ranking metric", choices=("value_mean", "value_sum", "value_median", "count"),
-                      default="value_sum"),
+                Param(
+                    "sort_by",
+                    "enum",
+                    "Ranking metric",
+                    choices=("value_mean", "value_sum", "value_median", "count"),
+                    default="value_sum",
+                ),
                 Param("ascending", "bool", "True ranks lowest first", default=False),
                 Param("limit", "int", "Groups to return", min=5, max=200, default=50),
             ),
@@ -170,10 +272,17 @@ CATALOG: dict[str, OperatorSpec] = {
             "Time series of a numeric column (count, mean, sum per period).",
             "Trends over time, monthly/weekly/daily totals or averages, growth over time.",
             (
-                Param("time_column", "column", "Date column", required=True, column_types=(DATETIME,)),
+                Param(
+                    "time_column", "column", "Date column", required=True, column_types=(DATETIME,)
+                ),
                 Param("value_column", "column", "Numeric measure", column_types=(NUMERIC,)),
-                Param("freq", "enum", "Period: D day, W week, M month, Q quarter, Y year", choices=FREQUENCIES,
-                      default="M"),
+                Param(
+                    "freq",
+                    "enum",
+                    "Period: D day, W week, M month, Q quarter, Y year",
+                    choices=FREQUENCIES,
+                    default="M",
+                ),
                 Param("max_points", "int", "Maximum periods", min=10, max=1000, default=200),
             ),
         ),
@@ -182,7 +291,9 @@ CATALOG: dict[str, OperatorSpec] = {
             "Periods whose value is unusually high or low compared with the rest of the series.",
             "Spikes, drops, unusual days/weeks/months.",
             (
-                Param("time_column", "column", "Date column", required=True, column_types=(DATETIME,)),
+                Param(
+                    "time_column", "column", "Date column", required=True, column_types=(DATETIME,)
+                ),
                 Param("value_column", "column", "Numeric measure", column_types=(NUMERIC,)),
                 Param("freq", "enum", "Period", choices=FREQUENCIES, default="M"),
             ),
@@ -192,8 +303,16 @@ CATALOG: dict[str, OperatorSpec] = {
             "Forecast future periods of a numeric series with backtested methods.",
             "Predict next months/weeks of a measure over time.",
             (
-                Param("time_column", "column", "Date column", required=True, column_types=(DATETIME,)),
-                Param("value_column", "column", "Numeric measure", required=True, column_types=(NUMERIC,)),
+                Param(
+                    "time_column", "column", "Date column", required=True, column_types=(DATETIME,)
+                ),
+                Param(
+                    "value_column",
+                    "column",
+                    "Numeric measure",
+                    required=True,
+                    column_types=(NUMERIC,),
+                ),
                 Param("horizon", "int", "Periods to forecast", min=1, max=104, default=8),
             ),
         ),
@@ -260,8 +379,20 @@ CATALOG: dict[str, OperatorSpec] = {
             "Statistical comparison of a metric between variants of a group column.",
             "Only when the user describes an experiment, test/control or variants that were assigned.",
             (
-                Param("variant_column", "column", "Variant / group column", required=True, column_types=(CATEGORICAL, ANY)),
-                Param("metric_column", "column", "Outcome metric", required=True, column_types=(NUMERIC, ANY)),
+                Param(
+                    "variant_column",
+                    "column",
+                    "Variant / group column",
+                    required=True,
+                    column_types=(CATEGORICAL, ANY),
+                ),
+                Param(
+                    "metric_column",
+                    "column",
+                    "Outcome metric",
+                    required=True,
+                    column_types=(NUMERIC, ANY),
+                ),
                 Param("is_binary", "bool", "Metric is a 0/1 conversion", default=False),
             ),
         ),
@@ -283,9 +414,17 @@ CATALOG: dict[str, OperatorSpec] = {
             "Predict / classify / model / what drives an outcome column, when the outcome is known.",
             (
                 Param("target_column", "column", "Column to predict", required=True),
-                Param("time_column", "column", "Date that orders rows for evaluation: the moment a prediction is made",
-                      column_types=(DATETIME,)),
-                Param("test_start", "date", "Backtest from this date: train on earlier rows, test on this date and later"),
+                Param(
+                    "time_column",
+                    "column",
+                    "Date that orders rows for evaluation: the moment a prediction is made",
+                    column_types=(DATETIME,),
+                ),
+                Param(
+                    "test_start",
+                    "date",
+                    "Backtest from this date: train on earlier rows, test on this date and later",
+                ),
                 Param("optimize", "bool", "Tune hyperparameters (slower)", default=False),
             ),
         ),
@@ -320,7 +459,12 @@ def catalog_for_prompt() -> list[dict[str, Any]]:
     for spec in CATALOG.values():
         params = []
         for p in spec.params:
-            item: dict[str, Any] = {"name": p.name, "kind": p.kind, "required": p.required, "description": p.description}
+            item: dict[str, Any] = {
+                "name": p.name,
+                "kind": p.kind,
+                "required": p.required,
+                "description": p.description,
+            }
             if p.kind == "column" and p.column_types != (ANY,):
                 item["column_types"] = list(p.column_types)
             if p.choices:
@@ -328,5 +472,12 @@ def catalog_for_prompt() -> list[dict[str, Any]]:
             if p.min is not None or p.max is not None:
                 item["range"] = [p.min, p.max]
             params.append(item)
-        out.append({"operator": spec.name, "description": spec.description, "use_when": spec.use_when, "params": params})
+        out.append(
+            {
+                "operator": spec.name,
+                "description": spec.description,
+                "use_when": spec.use_when,
+                "params": params,
+            }
+        )
     return out

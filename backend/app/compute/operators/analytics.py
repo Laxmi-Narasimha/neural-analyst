@@ -90,8 +90,12 @@ class SentimentScanOperator:
                 {
                     "column": col,
                     "samples": int(getattr(result, "n_documents", 0)),
-                    "positive_pct": round(float(dist.get("positive", 0) + dist.get("very_positive", 0)), 2),
-                    "negative_pct": round(float(dist.get("negative", 0) + dist.get("very_negative", 0)), 2),
+                    "positive_pct": round(
+                        float(dist.get("positive", 0) + dist.get("very_positive", 0)), 2
+                    ),
+                    "negative_pct": round(
+                        float(dist.get("negative", 0) + dist.get("very_negative", 0)), 2
+                    ),
                     "neutral_pct": round(float(dist.get("neutral", 0)), 2),
                     "avg_score": round(float(getattr(result, "avg_polarity", 0)), 4),
                 }
@@ -126,7 +130,12 @@ class ForecastScanOperator:
             numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
             value_col = value_col or (numeric[-1] if numeric else None)
 
-        if not time_col or not value_col or time_col not in df.columns or value_col not in df.columns:
+        if (
+            not time_col
+            or not value_col
+            or time_col not in df.columns
+            or value_col not in df.columns
+        ):
             raise ValueError("Could not infer time_column and value_column for forecasting")
 
         method_name = str(params.get("method") or "ensemble").lower()
@@ -148,8 +157,10 @@ class ForecastScanOperator:
             for _, row in fdf.head(12).iterrows():
                 forecast_rows.append(row.to_dict())
 
-        table = pd.DataFrame(forecast_rows) if forecast_rows else pd.DataFrame(
-            [{"note": "forecast generated", "method": str(config.method.value)}]
+        table = (
+            pd.DataFrame(forecast_rows)
+            if forecast_rows
+            else pd.DataFrame([{"note": "forecast generated", "method": str(config.method.value)}])
         )
         metrics = result.metrics if hasattr(result, "metrics") else {}
         charts: dict[str, Any] = {}

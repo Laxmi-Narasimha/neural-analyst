@@ -158,7 +158,11 @@ async def gc_s3_context(tmp_path_factory):
             },
         )
 
-        yield {"fake_store": fake_store, "orphan_old_uri": orphan_old.uri, "orphan_recent_uri": orphan_recent.uri}
+        yield {
+            "fake_store": fake_store,
+            "orphan_old_uri": orphan_old.uri,
+            "orphan_recent_uri": orphan_recent.uri,
+        }
     finally:
         await db_manager.close()
         settings.database.url = old_db_url

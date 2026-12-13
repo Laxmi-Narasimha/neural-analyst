@@ -4,10 +4,8 @@ import asyncio
 import traceback
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 from uuid import UUID
-
-import pandas as pd
 
 from sqlalchemy import delete, select
 
@@ -21,12 +19,12 @@ from app.models import (
     Job,
     JobStatus,
 )
+from app.services import dataset_batches
 from app.services.data_ingestion import FileFormat, get_ingestion_service
 from app.services.database import db_manager
-from app.services.workbook_scope import profile_workbook
-from app.services import dataset_batches
 from app.services.dataset_loader import _sha256_fileobj
 from app.services.object_store import get_object_store
+from app.services.workbook_scope import profile_workbook
 
 logger = get_logger(__name__)
 
@@ -36,7 +34,11 @@ class DatasetProcessingService:
 
     async def process_dataset(self, dataset_id: UUID, job_id: Optional[UUID] = None) -> None:
         set_request_context(request_id=str(job_id or dataset_id))
-        context = LogContext(component="DatasetProcessingService", operation="process_dataset", request_id=str(dataset_id))
+        context = LogContext(
+            component="DatasetProcessingService",
+            operation="process_dataset",
+            request_id=str(dataset_id),
+        )
 
         owner_id: UUID | None = None
         original_filename: str = ""
@@ -48,12 +50,16 @@ class DatasetProcessingService:
                 ds_res = await session.execute(
                     select(Dataset).where(
                         Dataset.id == dataset_id,
-                        Dataset.is_deleted == False,  # noqa: E712
+                        Dataset.is_deleted.is_(False),  # noqa: E712
                     )
                 )
                 dataset = ds_res.scalars().first()
                 if dataset is None:
-                    logger.warning("Dataset not found for processing", context=context, dataset_id=str(dataset_id))
+                    logger.warning(
+                        "Dataset not found for processing",
+                        context=context,
+                        dataset_id=str(dataset_id),
+                    )
                     return
 
                 owner_id = dataset.owner_id
@@ -68,7 +74,7 @@ class DatasetProcessingService:
                     job_res = await session.execute(
                         select(Job).where(
                             Job.id == job_id,
-                            Job.is_deleted == False,  # noqa: E712
+                            Job.is_deleted.is_(False),  # noqa: E712
                             Job.owner_id == owner_id,
                         )
                     )
@@ -109,7 +115,6 @@ class DatasetProcessingService:
             except Exception:
                 file_size_bytes = 0
 
-
             # All dataset paths may live on local disk or remote object storage (S3). For compute and
             # parsing we require a local, seekable file.
             obj = get_object_store()
@@ -123,15 +128,23 @@ class DatasetProcessingService:
                 path = Path(local_path)
                 fmt = FileFormat(file_format_raw)
                 use_batches = dataset_batches.large_file(path, file_format_raw) or (
-                    file_format_raw in {"csv", "tsv"} and path.stat().st_size >= dataset_batches.LARGE_ROWS)
+                    file_format_raw in {"csv", "tsv"}
+                    and path.stat().st_size >= dataset_batches.LARGE_ROWS
+                )
                 with path.open("rb") as source:
                     if file_format_raw in {"xls", "xlsx"}:
-                        return profile_workbook(path, file_format_raw, original_filename, _sha256_fileobj(source))
+                        return profile_workbook(
+                            path, file_format_raw, original_filename, _sha256_fileobj(source)
+                        )
                     if not use_batches:
-                        frame, profile = ingestion.ingest_file(source, original_filename, file_format=fmt)
+                        frame, profile = ingestion.ingest_file(
+                            source, original_filename, file_format=fmt
+                        )
                         return frame, profile, None, None
                     frame, count = dataset_batches.profile_sample(path, file_format_raw)
-                    profile = ingestion._generate_profile(frame, original_filename, fmt, path.stat().st_size, _sha256_fileobj(source))
+                    profile = ingestion._generate_profile(
+                        frame, original_filename, fmt, path.stat().st_size, _sha256_fileobj(source)
+                    )
                     return frame, profile, count, None
 
             df, profile, full_row_count, worksheet_catalog = await asyncio.to_thread(_ingest_sync)
@@ -146,7 +159,9 @@ class DatasetProcessingService:
                 except Exception:
                     pass
 
-            schema_info = to_jsonable({"columns": [c.to_dict() for c in getattr(profile, "columns", [])]})
+            schema_info = to_jsonable(
+                {"columns": [c.to_dict() for c in getattr(profile, "columns", [])]}
+            )
             if worksheet_catalog:
                 schema_info["worksheet_catalog"] = worksheet_catalog
             quality_report = to_jsonable(
@@ -174,7 +189,7 @@ class DatasetProcessingService:
                 ds_res = await session.execute(
                     select(Dataset).where(
                         Dataset.id == dataset_id,
-                        Dataset.is_deleted == False,  # noqa: E712
+                        Dataset.is_deleted.is_(False),  # noqa: E712
                         Dataset.owner_id == owner_id,
                     )
                 )
@@ -187,7 +202,7 @@ class DatasetProcessingService:
                     job_res = await session.execute(
                         select(Job).where(
                             Job.id == job_id,
-                            Job.is_deleted == False,  # noqa: E712
+                            Job.is_deleted.is_(False),  # noqa: E712
                             Job.owner_id == owner_id,
                         )
                     )
@@ -210,7 +225,10 @@ class DatasetProcessingService:
 
                 dataset.status = DatasetStatus.READY
                 dataset.error_message = None
-                dataset.file_size_bytes = int(getattr(profile, "file_size_bytes", dataset.file_size_bytes) or dataset.file_size_bytes)
+                dataset.file_size_bytes = int(
+                    getattr(profile, "file_size_bytes", dataset.file_size_bytes)
+                    or dataset.file_size_bytes
+                )
                 dataset.row_count = int(getattr(profile, "row_count", 0) or 0)
                 dataset.column_count = int(getattr(profile, "column_count", 0) or 0)
                 dataset.schema_info = schema_info
@@ -219,7 +237,9 @@ class DatasetProcessingService:
                 dataset.profile_report = profile_report
                 dataset.updated_by = owner_id
 
-                await session.execute(delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id))
+                await session.execute(
+                    delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id)
+                )
                 for col in getattr(profile, "columns", []) or []:
                     try:
                         inferred = getattr(getattr(col, "inferred_type", None), "value", None)
@@ -232,7 +252,9 @@ class DatasetProcessingService:
                         DatasetColumn(
                             dataset_id=dataset_id,
                             name=str(getattr(col, "name", "")),
-                            original_name=str(getattr(col, "original_name", getattr(col, "name", ""))),
+                            original_name=str(
+                                getattr(col, "original_name", getattr(col, "name", ""))
+                            ),
                             position=int(getattr(col, "position", 0) or 0),
                             inferred_type=str(inferred),
                             semantic_type=None,
@@ -245,7 +267,9 @@ class DatasetProcessingService:
                             median_value=getattr(col, "median_value", None),
                             std_value=getattr(col, "std_value", None),
                             distribution_type=None,
-                            value_distribution=to_jsonable(getattr(col, "value_distribution", {}) or {}),
+                            value_distribution=to_jsonable(
+                                getattr(col, "value_distribution", {}) or {}
+                            ),
                             has_outliers=bool(getattr(col, "has_outliers", False)),
                             is_sensitive=bool(getattr(col, "is_potential_pii", False)),
                             statistics=to_jsonable(getattr(col, "to_dict")()),
@@ -258,7 +282,7 @@ class DatasetProcessingService:
                             DatasetVersion.dataset_id == dataset_id,
                             DatasetVersion.owner_id == owner_id,
                             DatasetVersion.version_hash == version_hash,
-                            DatasetVersion.is_deleted == False,  # noqa: E712
+                            DatasetVersion.is_deleted.is_(False),  # noqa: E712
                         )
                     )
                     version = v_res.scalars().first()
@@ -355,7 +379,7 @@ class DatasetProcessingService:
         async with db_manager.session() as session:
             ds_q = select(Dataset).where(
                 Dataset.id == dataset_id,
-                Dataset.is_deleted == False,  # noqa: E712
+                Dataset.is_deleted.is_(False),  # noqa: E712
             )
             if owner_id is not None:
                 ds_q = ds_q.where(Dataset.owner_id == owner_id)
@@ -371,7 +395,7 @@ class DatasetProcessingService:
                 job_res = await session.execute(
                     select(Job).where(
                         Job.id == job_id,
-                        Job.is_deleted == False,  # noqa: E712
+                        Job.is_deleted.is_(False),  # noqa: E712
                         Job.owner_id == owner_id,
                     )
                 )

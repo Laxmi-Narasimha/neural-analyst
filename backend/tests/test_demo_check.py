@@ -1,4 +1,4 @@
-"""The interview demo must keep working: run its checker (without a language model) in a scratch
+"""The demo must keep working: run its checker (without a language model) in a scratch
 workspace. Steps that need the LLM planner must still answer, with a clear message."""
 
 from __future__ import annotations
@@ -17,9 +17,15 @@ BACKEND = Path(__file__).resolve().parent.parent
 def test_the_demo_passes_without_a_language_model(tmp_path):
     env = {**os.environ, "DEMO_WORKSPACE": str(tmp_path / "demo"), "PYTHONIOENCODING": "utf-8"}
     env.pop("OPENAI_API_KEY", None)
-    run = subprocess.run([sys.executable, "-m", "demo", "check", "--no-llm"], cwd=BACKEND, env=env,
-                         capture_output=True, text=True, timeout=600)
+    run = subprocess.run(
+        [sys.executable, "-m", "demo", "check", "--no-llm"],
+        cwd=BACKEND,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
     out = run.stdout + run.stderr
     assert run.returncode == 0, out[-4000:]
-    assert "demo steps passed" in out
+    assert "4 passed, 0 failed, 6 skipped" in out
     assert "PASS" in out and "Score this file with my churn model" in out

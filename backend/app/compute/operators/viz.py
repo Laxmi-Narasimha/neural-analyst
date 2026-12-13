@@ -29,7 +29,10 @@ class SmartVizOperator:
         for i, chart in enumerate(charts_list[:max_charts]):
             charts[f"auto_chart_{i + 1}"] = chart_to_spec(chart)
 
-        summary = {"charts_generated": len(charts), "chart_titles": [c.config.title for c in charts_list[:max_charts]]}
+        summary = {
+            "charts_generated": len(charts),
+            "chart_titles": [c.config.title for c in charts_list[:max_charts]],
+        }
         return OperatorResult(tables={}, metrics=summary, charts=charts, summary=summary)
 
 
@@ -49,7 +52,9 @@ class CorrelationHeatmapOperator:
 
         corr = df[numeric].corr().round(4)
         engine = VisualizationEngine()
-        chart = engine.create_chart(corr.reset_index(), chart_type=ChartType.HEATMAP, title="Correlation heatmap")
+        chart = engine.create_chart(
+            corr.reset_index(), chart_type=ChartType.HEATMAP, title="Correlation heatmap"
+        )
         from app.compute.chart_helpers import chart_to_spec
 
         chart_spec = chart_to_spec(chart)
@@ -80,7 +85,9 @@ class DistributionChartOperator:
             raise ValueError("column required for distribution chart")
 
         sample = df[[column]].dropna().head(int(params.get("sample_rows") or 5000))
-        chart = build_chart(sample, chart_type=ChartType.HISTOGRAM, x=str(column), title=f"Distribution of {column}")
+        chart = build_chart(
+            sample, chart_type=ChartType.HISTOGRAM, x=str(column), title=f"Distribution of {column}"
+        )
         return OperatorResult(
             tables={},
             metrics={"column": str(column), "samples": int(len(sample))},

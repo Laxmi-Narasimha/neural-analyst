@@ -42,11 +42,18 @@ async def cache_client(tmp_path_factory):
 
                 r = await client.post(
                     "/api/v1/auth/register",
-                    json={"email": email, "password": password, "role": "analyst", "full_name": "Cache Tester"},
+                    json={
+                        "email": email,
+                        "password": password,
+                        "role": "analyst",
+                        "full_name": "Cache Tester",
+                    },
                 )
                 assert r.status_code in {200, 201, 400}
 
-                login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+                login = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
                 assert login.status_code == 200, login.text
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
@@ -59,7 +66,9 @@ async def cache_client(tmp_path_factory):
         settings.artifact_directory = old_artifact_dir
 
 
-async def _upload_csv(client: httpx.AsyncClient, headers: dict[str, str], *, name: str, csv_text: str) -> tuple[UUID, UUID]:
+async def _upload_csv(
+    client: httpx.AsyncClient, headers: dict[str, str], *, name: str, csv_text: str
+) -> tuple[UUID, UUID]:
     files = {"file": ("data.csv", csv_text.encode("utf-8"), "text/csv")}
     data = {"name": name}
     res = await client.post("/api/v1/datasets/upload", headers=headers, files=files, data=data)

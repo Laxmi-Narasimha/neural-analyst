@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - ML API Routes
-# Machine learning endpoints for model training and prediction
+"""Model training, prediction, batch scoring and the model registry."""
 
 from __future__ import annotations
 
@@ -10,19 +9,18 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas import APIResponse
 from app.api.routes.auth import get_current_user, require_permission
+from app.api.schemas import APIResponse
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.ml.model_registry import validate_model_name
-from app.services.database import get_db_session
+from app.models import JobType
 from app.services.auth_service import AuthUser, Permission
+from app.services.database import get_db_session
 from app.services.job_service import JobService
 from app.services.ml_training_service import MLTrainingService
 from app.services.subscription_service import SubscriptionService, UsageAction
-from app.models import JobType
 from app.workers.dispatcher import enqueue_ml_training
-
-from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -32,7 +30,9 @@ async def _require_owned_dataset(db: AsyncSession, dataset_id: UUID, user: AuthU
     """Refuse before queueing anything: a job must never reference another owner's dataset."""
     from app.services.dataset_loader import DatasetLoaderService
 
-    await DatasetLoaderService(db).get_dataset_record(dataset_id, owner_id=user.user_id, require_ready=True)
+    await DatasetLoaderService(db).get_dataset_record(
+        dataset_id, owner_id=user.user_id, require_ready=True
+    )
 
 
 def _registry(user: AuthUser):
@@ -83,8 +83,12 @@ class TrainModelRequest(BaseModel):
 
     def evaluation_options(self) -> dict[str, Any]:
         """Options a queued job needs to train exactly like a direct run (including the chosen name)."""
-        out = {"time_column": self.time_column, "split": self.split, "test_start": self.test_start,
-               "balance_class_weights": bool(self.balance_class_weights)}
+        out = {
+            "time_column": self.time_column,
+            "split": self.split,
+            "test_start": self.test_start,
+            "balance_class_weights": bool(self.balance_class_weights),
+        }
         if self.model_name:
             out["model_name"] = self.model_name
         return out
@@ -126,8 +130,12 @@ class AutoMLRequest(BaseModel):
     balance_class_weights: bool = False
 
     def evaluation_options(self) -> dict[str, Any]:
-        return {"time_column": self.time_column, "split": self.split, "test_start": self.test_start,
-                "balance_class_weights": bool(self.balance_class_weights)}
+        return {
+            "time_column": self.time_column,
+            "split": self.split,
+            "test_start": self.test_start,
+            "balance_class_weights": bool(self.balance_class_weights),
+        }
 
 
 class ScoreDatasetRequest(BaseModel):
@@ -390,7 +398,9 @@ async def predict(
             probabilities=probabilities,
             model_name=request.model_name,
             model_version=request.model_version,
-            warnings=["This model was saved without its preprocessing; retrain it to score raw rows."],
+            warnings=[
+                "This model was saved without its preprocessing; retrain it to score raw rows."
+            ],
         )
     except HTTPException:
         raise
@@ -410,8 +420,8 @@ async def explain_model(
     """Get model explanations (SHAP values)."""
     try:
         import pandas as pd
-        from app.ml.explainability import get_explainability_engine
 
+        from app.ml.explainability import get_explainability_engine
         from app.ml.tabular_pipeline import ModelBundle
 
         model = _load_owned_model(user, request.model_name)
@@ -421,7 +431,9 @@ async def explain_model(
             return {
                 "method": "permutation_importance",
                 "explanation": {
-                    "feature_importance": (model.training_info or {}).get("model_feature_importance")
+                    "feature_importance": (model.training_info or {}).get(
+                        "model_feature_importance"
+                    )
                     or {},
                     "note": "Global importance measured on held-out rows during training.",
                 },
@@ -468,7 +480,9 @@ async def promote_model(
         model_stage = ModelStage(stage)
     except ValueError:
         allowed = ", ".join(s.value for s in ModelStage)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"stage must be one of: {allowed}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"stage must be one of: {allowed}"
+        )
     registry = _registry(user)
     if not registry.get_model_versions(model_name):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found")

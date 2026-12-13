@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Metrics API
-# Lightweight in-process metrics snapshot for debugging/operability.
+"""In-process request and compute metrics."""
 
 from __future__ import annotations
 
@@ -59,15 +58,27 @@ async def get_metrics(
     # The in-process counters cover every tenant's traffic, so only admins see them.
     snap = metrics_collector.snapshot() if user.is_admin() else {}
 
-    datasets_total = (await db.execute(
-        select(func.count()).select_from(Dataset).where(Dataset.owner_id == user.user_id, Dataset.is_deleted == False)  # noqa: E712
-    )).scalar() or 0
-    analyses_total = (await db.execute(
-        select(func.count()).select_from(Analysis).where(Analysis.owner_id == user.user_id, Analysis.is_deleted == False)  # noqa: E712
-    )).scalar() or 0
-    jobs_total = (await db.execute(
-        select(func.count()).select_from(Job).where(Job.owner_id == user.user_id, Job.is_deleted == False)  # noqa: E712
-    )).scalar() or 0
+    datasets_total = (
+        await db.execute(
+            select(func.count())
+            .select_from(Dataset)
+            .where(Dataset.owner_id == user.user_id, Dataset.is_deleted.is_(False))  # noqa: E712
+        )
+    ).scalar() or 0
+    analyses_total = (
+        await db.execute(
+            select(func.count())
+            .select_from(Analysis)
+            .where(Analysis.owner_id == user.user_id, Analysis.is_deleted.is_(False))  # noqa: E712
+        )
+    ).scalar() or 0
+    jobs_total = (
+        await db.execute(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.owner_id == user.user_id, Job.is_deleted.is_(False))  # noqa: E712
+        )
+    ).scalar() or 0
 
     snap["db_counts"] = {
         "datasets_total": int(datasets_total),
@@ -76,17 +87,19 @@ async def get_metrics(
     }
 
     # Best-effort job timing stats (bounded window).
-    rows = (await db.execute(
-        select(Job.job_type, Job.status, Job.started_at, Job.completed_at)
-        .where(
-            Job.owner_id == user.user_id,
-            Job.is_deleted == False,  # noqa: E712
-            Job.completed_at.is_not(None),
-            Job.started_at.is_not(None),
+    rows = (
+        await db.execute(
+            select(Job.job_type, Job.status, Job.started_at, Job.completed_at)
+            .where(
+                Job.owner_id == user.user_id,
+                Job.is_deleted.is_(False),  # noqa: E712
+                Job.completed_at.is_not(None),
+                Job.started_at.is_not(None),
+            )
+            .order_by(Job.completed_at.desc())
+            .limit(500)
         )
-        .order_by(Job.completed_at.desc())
-        .limit(500)
-    )).all()
+    ).all()
 
     durations_all: list[float] = []
     durations_by_type: dict[str, list[float]] = defaultdict(list)
@@ -108,8 +121,12 @@ async def get_metrics(
 
     snap["job_timings_seconds"] = {
         "all": _summary(durations_all),
-        "by_type": {k: _summary(v) for k, v in sorted(durations_by_type.items(), key=lambda x: x[0])},
-        "by_status": {k: _summary(v) for k, v in sorted(durations_by_status.items(), key=lambda x: x[0])},
+        "by_type": {
+            k: _summary(v) for k, v in sorted(durations_by_type.items(), key=lambda x: x[0])
+        },
+        "by_status": {
+            k: _summary(v) for k, v in sorted(durations_by_status.items(), key=lambda x: x[0])
+        },
         "window_jobs": int(len(rows)),
         "captured_at": datetime.utcnow().isoformat(),
     }

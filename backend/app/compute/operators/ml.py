@@ -44,8 +44,20 @@ class MLTaskInferenceOperator:
                 }
             )
 
-        table = pd.DataFrame(rows) if rows else pd.DataFrame(
-            columns=["column", "inferred_task", "score", "non_null_rate", "unique_ratio", "reasons", "leakage_count"]
+        table = (
+            pd.DataFrame(rows)
+            if rows
+            else pd.DataFrame(
+                columns=[
+                    "column",
+                    "inferred_task",
+                    "score",
+                    "non_null_rate",
+                    "unique_ratio",
+                    "reasons",
+                    "leakage_count",
+                ]
+            )
         )
 
         return OperatorResult(
@@ -168,11 +180,19 @@ class MLScoreOperator:
         if info is None:
             raise ValueError(f"Model '{name}' not found")
         version = params.get("model_version")
-        version = int(version) if version not in (None, "") else int(info.get("production_version") or info["latest_version"])
+        version = (
+            int(version)
+            if version not in (None, "")
+            else int(info.get("production_version") or info["latest_version"])
+        )
         bundle = registry.load_model(name, version=version)
         scored = score_frame(bundle, ctx.df)
-        overlap = training_overlap_warning(info.get("tags"), dataset_id=ctx.dataset_id,
-                                           dataset_version=ctx.dataset_version, realised=scored.realised)
+        overlap = training_overlap_warning(
+            info.get("tags"),
+            dataset_id=ctx.dataset_id,
+            dataset_version=ctx.dataset_version,
+            realised=scored.realised,
+        )
         if overlap:
             scored.warnings.append(overlap)
 
@@ -180,18 +200,32 @@ class MLScoreOperator:
         charts: dict[str, Any] = {}
         drift_rows = (scored.drift or {}).get("columns") or []
         if drift_rows:
-            tables["drift"] = pd.DataFrame([
-                {"column": r["column"], "level": r.get("level"), "psi": r.get("psi"), "note": r.get("note")}
-                for r in drift_rows
-            ])
+            tables["drift"] = pd.DataFrame(
+                [
+                    {
+                        "column": r["column"],
+                        "level": r.get("level"),
+                        "psi": r.get("psi"),
+                        "note": r.get("note"),
+                    }
+                    for r in drift_rows
+                ]
+            )
             psi = {r["column"]: float(r["psi"]) for r in drift_rows if r.get("psi") is not None}
             if psi:
                 from app.compute.chart_helpers import build_chart
                 from app.ml.visualization import ChartType
 
-                bars = pd.DataFrame(sorted(psi.items(), key=lambda kv: -kv[1]), columns=["input", "PSI"])
-                charts["drift"] = build_chart(bars, chart_type=ChartType.BAR, x="input", y="PSI",
-                                              title="Drift from training data per input (PSI; 0.10 moderate, 0.25 major)")
+                bars = pd.DataFrame(
+                    sorted(psi.items(), key=lambda kv: -kv[1]), columns=["input", "PSI"]
+                )
+                charts["drift"] = build_chart(
+                    bars,
+                    chart_type=ChartType.BAR,
+                    x="input",
+                    y="PSI",
+                    title="Drift from training data per input (PSI; 0.10 moderate, 0.25 major)",
+                )
         training_info = getattr(bundle, "training_info", None) or {}
         summary = {
             "model_name": name,

@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Dashboard API Routes
-# Aggregated, computed dashboard metrics (no mock numbers).
+"""Summary counts for the dashboard."""
 
 from __future__ import annotations
 
@@ -25,47 +24,79 @@ async def get_dashboard_summary(
 ):
     month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    datasets_total_q = select(func.count()).select_from(Dataset).where(
-        Dataset.owner_id == user.user_id,
-        Dataset.is_deleted == False,  # noqa: E712
+    datasets_total_q = (
+        select(func.count())
+        .select_from(Dataset)
+        .where(
+            Dataset.owner_id == user.user_id,
+            Dataset.is_deleted.is_(False),  # noqa: E712
+        )
     )
-    datasets_ready_q = select(func.count()).select_from(Dataset).where(
-        Dataset.owner_id == user.user_id,
-        Dataset.is_deleted == False,  # noqa: E712
-        Dataset.status == DatasetStatus.READY,
+    datasets_ready_q = (
+        select(func.count())
+        .select_from(Dataset)
+        .where(
+            Dataset.owner_id == user.user_id,
+            Dataset.is_deleted.is_(False),  # noqa: E712
+            Dataset.status == DatasetStatus.READY,
+        )
     )
-    rows_processed_q = select(func.coalesce(func.sum(Dataset.row_count), 0)).select_from(Dataset).where(
-        Dataset.owner_id == user.user_id,
-        Dataset.is_deleted == False,  # noqa: E712
-        Dataset.status == DatasetStatus.READY,
-    )
-
-    analyses_total_q = select(func.count()).select_from(Analysis).where(
-        Analysis.owner_id == user.user_id,
-        Analysis.is_deleted == False,  # noqa: E712
-    )
-    analyses_running_q = select(func.count()).select_from(Analysis).where(
-        Analysis.owner_id == user.user_id,
-        Analysis.is_deleted == False,  # noqa: E712
-        Analysis.status.in_([AnalysisStatus.QUEUED, AnalysisStatus.RUNNING]),
-    )
-    analyses_this_month_q = select(func.count()).select_from(Analysis).where(
-        Analysis.owner_id == user.user_id,
-        Analysis.is_deleted == False,  # noqa: E712
-        Analysis.created_at >= month_start,
+    rows_processed_q = (
+        select(func.coalesce(func.sum(Dataset.row_count), 0))
+        .select_from(Dataset)
+        .where(
+            Dataset.owner_id == user.user_id,
+            Dataset.is_deleted.is_(False),  # noqa: E712
+            Dataset.status == DatasetStatus.READY,
+        )
     )
 
-    compute_seconds_q = select(func.coalesce(func.sum(Analysis.duration_seconds), 0.0)).select_from(Analysis).where(
-        Analysis.owner_id == user.user_id,
-        Analysis.is_deleted == False,  # noqa: E712
-        Analysis.status == AnalysisStatus.COMPLETED,
-        Analysis.duration_seconds.is_not(None),
+    analyses_total_q = (
+        select(func.count())
+        .select_from(Analysis)
+        .where(
+            Analysis.owner_id == user.user_id,
+            Analysis.is_deleted.is_(False),  # noqa: E712
+        )
+    )
+    analyses_running_q = (
+        select(func.count())
+        .select_from(Analysis)
+        .where(
+            Analysis.owner_id == user.user_id,
+            Analysis.is_deleted.is_(False),  # noqa: E712
+            Analysis.status.in_([AnalysisStatus.QUEUED, AnalysisStatus.RUNNING]),
+        )
+    )
+    analyses_this_month_q = (
+        select(func.count())
+        .select_from(Analysis)
+        .where(
+            Analysis.owner_id == user.user_id,
+            Analysis.is_deleted.is_(False),  # noqa: E712
+            Analysis.created_at >= month_start,
+        )
     )
 
-    jobs_running_q = select(func.count()).select_from(Job).where(
-        Job.owner_id == user.user_id,
-        Job.is_deleted == False,  # noqa: E712
-        Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+    compute_seconds_q = (
+        select(func.coalesce(func.sum(Analysis.duration_seconds), 0.0))
+        .select_from(Analysis)
+        .where(
+            Analysis.owner_id == user.user_id,
+            Analysis.is_deleted.is_(False),  # noqa: E712
+            Analysis.status == AnalysisStatus.COMPLETED,
+            Analysis.duration_seconds.is_not(None),
+        )
+    )
+
+    jobs_running_q = (
+        select(func.count())
+        .select_from(Job)
+        .where(
+            Job.owner_id == user.user_id,
+            Job.is_deleted.is_(False),  # noqa: E712
+            Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+        )
     )
 
     datasets_total = (await db.execute(datasets_total_q)).scalar() or 0

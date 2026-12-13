@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from uuid import UUID
 
 import httpx
@@ -52,11 +51,18 @@ async def purge_client(tmp_path_factory):
 
                 r = await client.post(
                     "/api/v1/auth/register",
-                    json={"email": email, "password": password, "role": "analyst", "full_name": "Purge Tester"},
+                    json={
+                        "email": email,
+                        "password": password,
+                        "role": "analyst",
+                        "full_name": "Purge Tester",
+                    },
                 )
                 assert r.status_code in {200, 201, 400}
 
-                login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+                login = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
                 assert login.status_code == 200, login.text
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
@@ -70,7 +76,9 @@ async def purge_client(tmp_path_factory):
         settings.ml.model_storage_path = old_models_dir
 
 
-async def _upload_csv(client: httpx.AsyncClient, headers: dict[str, str], *, name: str, csv_text: str) -> tuple[UUID, UUID]:
+async def _upload_csv(
+    client: httpx.AsyncClient, headers: dict[str, str], *, name: str, csv_text: str
+) -> tuple[UUID, UUID]:
     files = {"file": ("data.csv", csv_text.encode("utf-8"), "text/csv")}
     data = {"name": name}
     res = await client.post("/api/v1/datasets/upload", headers=headers, files=files, data=data)
@@ -96,14 +104,21 @@ async def test_dataset_purge_deletes_blobs_and_metadata(purge_client):
         ]
     )
 
-    dataset_id, ingest_job_id = await _upload_csv(client, headers, name="Purge Dataset", csv_text=csv_text)
+    dataset_id, ingest_job_id = await _upload_csv(
+        client, headers, name="Purge Dataset", csv_text=csv_text
+    )
     await DatasetProcessingService().process_dataset(dataset_id, ingest_job_id)
 
     # Run a small EDA analysis to generate artifacts for this dataset.
     created = await client.post(
         "/api/v1/analyses",
         headers=headers,
-        json={"name": "Purge EDA", "dataset_id": str(dataset_id), "analysis_type": "eda", "config": {"sample_rows": 5000}},
+        json={
+            "name": "Purge EDA",
+            "dataset_id": str(dataset_id),
+            "analysis_type": "eda",
+            "config": {"sample_rows": 5000},
+        },
     )
     assert created.status_code == 201, created.text
     analysis_id = UUID(created.json()["data"]["id"])
@@ -115,17 +130,31 @@ async def test_dataset_purge_deletes_blobs_and_metadata(purge_client):
 
     # Capture storage paths before purge.
     async with db_manager.session() as session:
-        ds = (await session.execute(select(Dataset).where(Dataset.id == dataset_id))).scalars().first()
+        ds = (
+            (await session.execute(select(Dataset).where(Dataset.id == dataset_id)))
+            .scalars()
+            .first()
+        )
         assert ds is not None
         ds_path = str(ds.file_path)
 
-        ver_paths = (await session.execute(
-            select(DatasetVersion.file_path).where(DatasetVersion.dataset_id == dataset_id)
-        )).scalars().all()
+        ver_paths = (
+            (
+                await session.execute(
+                    select(DatasetVersion.file_path).where(DatasetVersion.dataset_id == dataset_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
 
-        art_paths = (await session.execute(
-            select(Artifact.manifest_path, Artifact.data_path).where(Artifact.dataset_id == dataset_id)
-        )).all()
+        art_paths = (
+            await session.execute(
+                select(Artifact.manifest_path, Artifact.data_path).where(
+                    Artifact.dataset_id == dataset_id
+                )
+            )
+        ).all()
 
     # Trigger purge via API (creates the job record and soft-deletes immediately).
     pur = await client.post(f"/api/v1/datasets/{dataset_id}/purge", headers=headers)
@@ -161,11 +190,18 @@ async def test_dataset_purge_deletes_blobs_and_metadata(purge_client):
 
     # Metadata rows are hard-deleted.
     async with db_manager.session() as session:
-        assert (await session.execute(select(Dataset).where(Dataset.id == dataset_id))).scalars().first() is None
-        assert (await session.execute(select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id))).scalars().first() is None
-        assert (await session.execute(select(Artifact).where(Artifact.dataset_id == dataset_id))).scalars().first() is None
+        assert (
+            await session.execute(select(Dataset).where(Dataset.id == dataset_id))
+        ).scalars().first() is None
+        assert (
+            await session.execute(
+                select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
+            )
+        ).scalars().first() is None
+        assert (
+            await session.execute(select(Artifact).where(Artifact.dataset_id == dataset_id))
+        ).scalars().first() is None
         # Purge job should remain but no longer be FK-linked to the dataset.
         job = (await session.execute(select(Job).where(Job.id == purge_job_id))).scalars().first()
         assert job is not None
         assert job.dataset_id is None
-

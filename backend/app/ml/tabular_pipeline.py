@@ -30,7 +30,9 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 _ID_NAME_RE = re.compile(r"(^|[_\s-])(id|uuid|guid|key|code|number|no)$|^id[_\s-]", re.IGNORECASE)
 _TIME_NAME_RE = re.compile(r"(date|time|timestamp|created|updated|_at$|_on$)", re.IGNORECASE)
-_DATE_HINT_RE = re.compile(r"[-/:]|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.IGNORECASE)
+_DATE_HINT_RE = re.compile(
+    r"[-/:]|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.IGNORECASE
+)
 _NUMERIC_JUNK_RE = re.compile(r"[,\s$€£₹%]")
 _MISSING = "__missing__"
 
@@ -87,7 +89,9 @@ def normalise_cells(series: pd.Series) -> pd.Series:
     def conv(v: Any) -> Any:
         if isinstance(v, _NESTED):
             try:
-                return json.dumps(sorted(v) if isinstance(v, set) else v, sort_keys=True, default=str)
+                return json.dumps(
+                    sorted(v) if isinstance(v, set) else v, sort_keys=True, default=str
+                )
             except Exception:
                 return str(v)
         return v
@@ -174,7 +178,11 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
         missing_fraction = 1.0 - non_null.shape[0] / max(n, 1)
         if missing_fraction > self.max_missing_fraction:
             return None, f"{missing_fraction:.0%} of values are missing"
-        n_unique = int(non_null.astype(str).nunique()) if non_null.dtype == object else int(non_null.nunique())
+        n_unique = (
+            int(non_null.astype(str).nunique())
+            if non_null.dtype == object
+            else int(non_null.nunique())
+        )
         if n_unique <= 1:
             return None, "the column has a single constant value"
         unique_ratio = n_unique / max(non_null.shape[0], 1)
@@ -185,7 +193,11 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
             return ROLE_DATETIME, ""
         if pd.api.types.is_numeric_dtype(series):
             is_integer_like = bool(np.all(np.mod(non_null.to_numpy(dtype=float), 1) == 0))
-            if _ID_NAME_RE.search(name) and is_integer_like and unique_ratio >= self.identifier_unique_ratio:
+            if (
+                _ID_NAME_RE.search(name)
+                and is_integer_like
+                and unique_ratio >= self.identifier_unique_ratio
+            ):
                 return None, "looks like a row identifier"
             return ROLE_NUMERIC, ""
 
@@ -230,7 +242,10 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
                 self.datetime_parts_[col] = parts
 
         if not self.column_roles_:
-            reasons = "; ".join(f"{c}: {r}" for c, r in self.dropped_columns_.items()) or "no columns supplied"
+            reasons = (
+                "; ".join(f"{c}: {r}" for c, r in self.dropped_columns_.items())
+                or "no columns supplied"
+            )
             raise ValueError(f"No usable feature columns ({reasons})")
 
         self.numeric_features_: list[str] = []
@@ -254,7 +269,12 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
                     "num",
                     Pipeline(
                         [
-                            ("impute", SimpleImputer(strategy="median", add_indicator=True, keep_empty_features=True)),
+                            (
+                                "impute",
+                                SimpleImputer(
+                                    strategy="median", add_indicator=True, keep_empty_features=True
+                                ),
+                            ),
                             ("scale", StandardScaler()),
                         ]
                     ),
@@ -307,7 +327,9 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
             if role == ROLE_NUMERIC:
                 out[col] = _finite(series)
             elif role == ROLE_BOOLEAN:
-                mapped = series.map({True: 1.0, False: 0.0, "true": 1.0, "false": 0.0, "True": 1.0, "False": 0.0})
+                mapped = series.map(
+                    {True: 1.0, False: 0.0, "true": 1.0, "false": 0.0, "True": 1.0, "False": 0.0}
+                )
                 out[col] = _finite(mapped)
             elif role == ROLE_NUMERIC_TEXT:
                 out[col] = _clean_numeric_text(series)
@@ -322,7 +344,9 @@ class TabularPreprocessor(TransformerMixin, BaseEstimator):
                         values = getattr(parsed.dt, part)
                     out[f"{col}__{part}"] = pd.to_numeric(values, errors="coerce").astype(float)
             else:  # categorical
-                as_text = series.astype("object").where(series.notna(), _MISSING).astype(str).str.strip()
+                as_text = (
+                    series.astype("object").where(series.notna(), _MISSING).astype(str).str.strip()
+                )
                 out[col] = as_text.where(as_text != "", _MISSING)
         return pd.DataFrame(out, index=X.index)
 
@@ -361,10 +385,12 @@ class ModelBundle:
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     schema_version: int = 2
     # Version 2. Bundles saved before have none of these; every use goes through getattr.
-    calibrator: Any = None                       # {"positive_index", "map"} for two-class targets
+    calibrator: Any = None  # {"positive_index", "map"} for two-class targets
     decision_threshold: Optional[dict[str, Any]] = None  # {"positive_index", "threshold"}
-    reference_profile: Optional[dict[str, Any]] = None   # training-input profile for drift checks
-    prediction_reference: Optional[dict[str, Any]] = None  # held-out prediction mix at training time
+    reference_profile: Optional[dict[str, Any]] = None  # training-input profile for drift checks
+    prediction_reference: Optional[dict[str, Any]] = (
+        None  # held-out prediction mix at training time
+    )
 
     @property
     def is_classifier(self) -> bool:
@@ -386,7 +412,9 @@ class ModelBundle:
                 "Missing input columns were treated as unknown values: " + ", ".join(missing)
             )
         if self.target_column in present:
-            warnings.append(f"Column '{self.target_column}' is the training target and was ignored for scoring.")
+            warnings.append(
+                f"Column '{self.target_column}' is the training target and was ignored for scoring."
+            )
         return warnings
 
     def _frame(self, df: pd.DataFrame) -> pd.DataFrame:

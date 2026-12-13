@@ -43,13 +43,15 @@ class JobService:
     async def get(self, job_id: UUID, *, owner_id: UUID) -> Job | None:
         q = select(Job).where(
             Job.id == job_id,
-            Job.is_deleted == False,  # noqa: E712
+            Job.is_deleted.is_(False),  # noqa: E712
             Job.owner_id == owner_id,
         )
         result = await self._session.execute(q)
         return result.scalars().first()
 
-    async def set_running(self, job_id: UUID, *, owner_id: UUID, message: Optional[str] = None) -> None:
+    async def set_running(
+        self, job_id: UUID, *, owner_id: UUID, message: Optional[str] = None
+    ) -> None:
         job = await self.get(job_id, owner_id=owner_id)
         if job is None:
             return
@@ -94,7 +96,9 @@ class JobService:
         duration_seconds = None
         try:
             if job.started_at is not None and job.completed_at is not None:
-                duration_seconds = max(0.0, float((job.completed_at - job.started_at).total_seconds()))
+                duration_seconds = max(
+                    0.0, float((job.completed_at - job.started_at).total_seconds())
+                )
         except Exception:
             duration_seconds = None
         if duration_seconds is not None:
@@ -123,7 +127,9 @@ class JobService:
         duration_seconds = None
         try:
             if job.started_at is not None and job.completed_at is not None:
-                duration_seconds = max(0.0, float((job.completed_at - job.started_at).total_seconds()))
+                duration_seconds = max(
+                    0.0, float((job.completed_at - job.started_at).total_seconds())
+                )
         except Exception:
             duration_seconds = None
         if duration_seconds is not None:

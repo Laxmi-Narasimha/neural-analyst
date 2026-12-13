@@ -22,14 +22,17 @@ async def open_client(url: Optional[str] = None) -> AsyncIterator[httpx.AsyncCli
 
     app = create_application()
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://demo",
-                                     timeout=600) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://demo", timeout=600
+        ) as client:
             yield client
 
 
 def _data(res: httpx.Response) -> Any:
     if res.status_code >= 400:
-        raise RuntimeError(f"{res.request.method} {res.request.url.path} -> {res.status_code}: {res.text[:400]}")
+        raise RuntimeError(
+            f"{res.request.method} {res.request.url.path} -> {res.status_code}: {res.text[:400]}"
+        )
     body = res.json()
     return body.get("data", body) if isinstance(body, dict) else body
 
@@ -42,8 +45,11 @@ async def list_datasets(client: httpx.AsyncClient) -> list[dict[str, Any]]:
 
 async def upload(client: httpx.AsyncClient, path: Path, name: str, *, in_process: bool) -> str:
     with path.open("rb") as f:
-        res = await client.post("/api/v1/datasets/upload", files={"file": (path.name, f.read(), "text/csv")},
-                                data={"name": name})
+        res = await client.post(
+            "/api/v1/datasets/upload",
+            files={"file": (path.name, f.read(), "text/csv")},
+            data={"name": name},
+        )
     data = _data(res)
     dataset_id = str(data["dataset_id"])
     for _ in range(240):
@@ -57,22 +63,35 @@ async def upload(client: httpx.AsyncClient, path: Path, name: str, *, in_process
             # In-process runs have no worker; process directly, as the tests do.
             from app.services.dataset_processing import DatasetProcessingService
 
-            await DatasetProcessingService().process_dataset(UUID(dataset_id), UUID(str(data["job_id"])))
+            await DatasetProcessingService().process_dataset(
+                UUID(dataset_id), UUID(str(data["job_id"]))
+            )
         await asyncio.sleep(0.5)
     raise RuntimeError(f"{name} was not processed within two minutes")
 
 
-async def chat(client: httpx.AsyncClient, dataset_id: str, message: str,
-               conversation_id: Optional[str] = None) -> dict[str, Any]:
+async def chat(
+    client: httpx.AsyncClient, dataset_id: str, message: str, conversation_id: Optional[str] = None
+) -> dict[str, Any]:
     payload: dict[str, Any] = {"dataset_id": dataset_id, "message": message}
     if conversation_id:
         payload["conversation_id"] = conversation_id
     return _data(await client.post("/api/v1/chat", json=payload))
 
 
-async def train(client: httpx.AsyncClient, dataset_id: str, target: str, name: str) -> dict[str, Any]:
-    res = await client.post("/api/v1/ml/train", json={
-        "dataset_id": dataset_id, "target_column": target, "model_name": name, "optimize": False, "max_models": 3})
+async def train(
+    client: httpx.AsyncClient, dataset_id: str, target: str, name: str
+) -> dict[str, Any]:
+    res = await client.post(
+        "/api/v1/ml/train",
+        json={
+            "dataset_id": dataset_id,
+            "target_column": target,
+            "model_name": name,
+            "optimize": False,
+            "max_models": 3,
+        },
+    )
     return _data(res)
 
 

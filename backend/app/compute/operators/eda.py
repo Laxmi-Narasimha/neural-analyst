@@ -53,7 +53,11 @@ class SchemaSnapshotOperator:
                 if not isinstance(col, dict):
                     continue
                 safe_col = dict(col)
-                stats = safe_col.get("statistics") if isinstance(safe_col.get("statistics"), dict) else {}
+                stats = (
+                    safe_col.get("statistics")
+                    if isinstance(safe_col.get("statistics"), dict)
+                    else {}
+                )
                 is_pii = bool(safe_col.get("is_potential_pii") or stats.get("is_potential_pii"))
                 if is_pii:
                     # PII-safe defaults: avoid surfacing raw example values in schema outputs.
@@ -125,7 +129,12 @@ class DatasetOverviewOperator:
             tables={"overview": out},
             metrics={"rows": int(rows), "columns": int(cols), "sampled_rows": int(sampled_rows)},
             charts={},
-            summary={"rows": int(rows), "columns": int(cols), "sampled_rows": int(sampled_rows), "sample_memory_bytes": int(mem_bytes)},
+            summary={
+                "rows": int(rows),
+                "columns": int(cols),
+                "sampled_rows": int(sampled_rows),
+                "sample_memory_bytes": int(mem_bytes),
+            },
         )
 
 
@@ -330,7 +339,9 @@ class CategoricalTopKOperator:
                 rows.append(
                     {
                         "column": col,
-                        "value": None if (isinstance(value, float) and np.isnan(value)) else str(value),
+                        "value": None
+                        if (isinstance(value, float) and np.isnan(value))
+                        else str(value),
                         "count": int(count),
                         "pct": float(count) / total if total > 0 else 0.0,
                     }
@@ -352,7 +363,16 @@ class TextSummaryOperator:
     def run(self, ctx: OperatorContext, params: dict[str, Any]) -> OperatorResult:
         df = ctx.df
         if df is None or int(df.shape[0]) == 0:
-            out = pd.DataFrame(columns=["column", "non_null_count", "avg_length", "min_length", "max_length", "empty_pct"])
+            out = pd.DataFrame(
+                columns=[
+                    "column",
+                    "non_null_count",
+                    "avg_length",
+                    "min_length",
+                    "max_length",
+                    "empty_pct",
+                ]
+            )
             return OperatorResult(
                 tables={"text_summary": out},
                 metrics={"text_columns": 0},
@@ -420,7 +440,9 @@ def _infer_time_column(ctx: OperatorContext) -> str | None:
             if inferred in {"datetime", "date"} and name in ctx.df.columns:
                 return str(name)
     # Fallback to actual pandas dtype detection.
-    dt_cols = ctx.df.select_dtypes(include=["datetime64[ns]", "datetime64[ns, UTC]"]).columns.tolist()
+    dt_cols = ctx.df.select_dtypes(
+        include=["datetime64[ns]", "datetime64[ns, UTC]"]
+    ).columns.tolist()
     return str(dt_cols[0]) if dt_cols else None
 
 
@@ -474,7 +496,11 @@ class CorrelationOperator:
                 if pd.isna(val):
                     continue
                 pairs.append({"column_a": a, "column_b": b, "corr": float(val)})
-        out = pd.DataFrame(pairs).sort_values("corr", key=lambda s: s.abs(), ascending=False).reset_index(drop=True)
+        out = (
+            pd.DataFrame(pairs)
+            .sort_values("corr", key=lambda s: s.abs(), ascending=False)
+            .reset_index(drop=True)
+        )
 
         return OperatorResult(
             tables={"correlations": out.head(200)},
@@ -503,7 +529,17 @@ class AssociationScanOperator:
     def run(self, ctx: OperatorContext, params: dict[str, Any]) -> OperatorResult:
         df = ctx.df
         if df is None or int(df.shape[0]) == 0:
-            out = pd.DataFrame(columns=["column_a", "column_b", "association_type", "score", "n", "levels_a", "levels_b"])
+            out = pd.DataFrame(
+                columns=[
+                    "column_a",
+                    "column_b",
+                    "association_type",
+                    "score",
+                    "n",
+                    "levels_a",
+                    "levels_b",
+                ]
+            )
             return OperatorResult(
                 tables={"associations": out},
                 metrics={"pairs": 0},
@@ -523,9 +559,17 @@ class AssociationScanOperator:
         min_group = max(1, min(min_group, 10_000))
 
         pii = _pii_columns(ctx)
-        numeric_cols = [c for c in df.select_dtypes(include=[np.number]).columns.tolist() if str(c) not in pii][:max_nums]
+        numeric_cols = [
+            c for c in df.select_dtypes(include=[np.number]).columns.tolist() if str(c) not in pii
+        ][:max_nums]
 
-        cat_candidates = [c for c in df.select_dtypes(include=["object", "string", "category", "bool"]).columns.tolist() if str(c) not in pii]
+        cat_candidates = [
+            c
+            for c in df.select_dtypes(
+                include=["object", "string", "category", "bool"]
+            ).columns.tolist()
+            if str(c) not in pii
+        ]
         cat_cols: list[str] = []
         normalized: dict[str, pd.Series] = {}
         levels: dict[str, int] = {}
@@ -611,7 +655,9 @@ class AssociationScanOperator:
                 col_sums = obs.sum(axis=0, keepdims=True)
                 expected = (row_sums @ col_sums) / n
                 with np.errstate(divide="ignore", invalid="ignore"):
-                    chi2 = np.nansum(np.where(expected > 0, ((obs - expected) ** 2) / expected, 0.0))
+                    chi2 = np.nansum(
+                        np.where(expected > 0, ((obs - expected) ** 2) / expected, 0.0)
+                    )
                 phi2 = float(chi2) / n
 
                 r, k = obs.shape
@@ -639,7 +685,17 @@ class AssociationScanOperator:
         if not out.empty:
             out = out.sort_values("score", ascending=False).head(max_pairs).reset_index(drop=True)
         else:
-            out = pd.DataFrame(columns=["column_a", "column_b", "association_type", "score", "n", "levels_a", "levels_b"])
+            out = pd.DataFrame(
+                columns=[
+                    "column_a",
+                    "column_b",
+                    "association_type",
+                    "score",
+                    "n",
+                    "levels_a",
+                    "levels_b",
+                ]
+            )
 
         return OperatorResult(
             tables={"associations": out},
@@ -667,7 +723,9 @@ class RelationshipExplainOperator:
     def run(self, ctx: OperatorContext, params: dict[str, Any]) -> OperatorResult:
         df = ctx.df
         if df is None or int(df.shape[0]) == 0:
-            empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+            empty = pd.DataFrame(
+                columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"]
+            )
             return OperatorResult(
                 tables={
                     "relationship_summary": empty,
@@ -684,7 +742,9 @@ class RelationshipExplainOperator:
         col_a = str(col_a or "").strip()
         col_b = str(col_b or "").strip()
         if not col_a or not col_b or col_a not in df.columns or col_b not in df.columns:
-            empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+            empty = pd.DataFrame(
+                columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"]
+            )
             return OperatorResult(
                 tables={
                     "relationship_summary": empty,
@@ -693,12 +753,18 @@ class RelationshipExplainOperator:
                 },
                 metrics={},
                 charts={},
-                summary={"reason": "missing_columns", "column_a": col_a or None, "column_b": col_b or None},
+                summary={
+                    "reason": "missing_columns",
+                    "column_a": col_a or None,
+                    "column_b": col_b or None,
+                },
             )
 
         pii = _pii_columns(ctx)
         if col_a in pii or col_b in pii:
-            empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+            empty = pd.DataFrame(
+                columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"]
+            )
             return OperatorResult(
                 tables={
                     "relationship_summary": empty,
@@ -725,7 +791,9 @@ class RelationshipExplainOperator:
         b_dt = bool(pd.api.types.is_datetime64_any_dtype(s_b))
 
         if a_dt or b_dt:
-            empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+            empty = pd.DataFrame(
+                columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"]
+            )
             return OperatorResult(
                 tables={
                     "relationship_summary": empty,
@@ -742,7 +810,16 @@ class RelationshipExplainOperator:
             b_vals = pd.to_numeric(s_b, errors="coerce")
             sub = pd.DataFrame({"a": a_vals, "b": b_vals}).dropna()
             if sub.empty:
-                empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+                empty = pd.DataFrame(
+                    columns=[
+                        "relationship_type",
+                        "column_a",
+                        "column_b",
+                        "metric",
+                        "metric_value",
+                        "n",
+                    ]
+                )
                 return OperatorResult(
                     tables={
                         "relationship_summary": empty,
@@ -751,7 +828,11 @@ class RelationshipExplainOperator:
                     },
                     metrics={},
                     charts={},
-                    summary={"reason": "no_overlap_after_coerce", "column_a": col_a, "column_b": col_b},
+                    summary={
+                        "reason": "no_overlap_after_coerce",
+                        "column_a": col_a,
+                        "column_b": col_b,
+                    },
                 )
 
             n = int(sub.shape[0])
@@ -765,19 +846,29 @@ class RelationshipExplainOperator:
                 bins = min(bins, int(sub["a"].nunique(dropna=True)) or bins)
                 if bins >= 2:
                     qbins = pd.qcut(sub["a"], q=bins, duplicates="drop")
-                    g = sub.groupby(qbins, observed=False, dropna=False).agg(a_min=("a", "min"), a_max=("a", "max"), count=("a", "size"), b_mean=("b", "mean"), b_median=("b", "median"))
+                    g = sub.groupby(qbins, observed=False, dropna=False).agg(
+                        a_min=("a", "min"),
+                        a_max=("a", "max"),
+                        count=("a", "size"),
+                        b_mean=("b", "mean"),
+                        b_median=("b", "median"),
+                    )
                     detail = g.reset_index().rename(columns={"a": "bin"})
                     detail["bin"] = detail["bin"].astype(str)
                     detail = detail.sort_values("a_min", ascending=True).reset_index(drop=True)
             except Exception:
-                detail = pd.DataFrame(columns=["bin", "a_min", "a_max", "count", "b_mean", "b_median"])
+                detail = pd.DataFrame(
+                    columns=["bin", "a_min", "a_max", "count", "b_mean", "b_median"]
+                )
 
             # Deterministic sample: evenly-spaced points over sorted a.
             sample = sub.sort_values("a", ascending=True).reset_index(drop=True)
             if int(sample.shape[0]) > max_points:
                 idx = np.linspace(0, int(sample.shape[0]) - 1, num=max_points, dtype=int)
                 sample = sample.iloc[idx]
-            sample_tbl = sample.rename(columns={"a": col_a, "b": col_b})[[col_a, col_b]].reset_index(drop=True)
+            sample_tbl = sample.rename(columns={"a": col_a, "b": col_b})[
+                [col_a, col_b]
+            ].reset_index(drop=True)
 
             summary = pd.DataFrame(
                 [
@@ -800,7 +891,12 @@ class RelationshipExplainOperator:
                 },
                 metrics={"pearson_r": corr, "n": n},
                 charts={},
-                summary={"relationship_type": "numeric_numeric", "column_a": col_a, "column_b": col_b, "n": n},
+                summary={
+                    "relationship_type": "numeric_numeric",
+                    "column_a": col_a,
+                    "column_b": col_b,
+                    "n": n,
+                },
             )
 
         # categorical-numeric
@@ -812,7 +908,16 @@ class RelationshipExplainOperator:
             s_num = pd.to_numeric(df[num_col], errors="coerce")
             sub = pd.DataFrame({"cat": s_cat, "num": s_num}).dropna(subset=["num"])
             if sub.empty:
-                empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+                empty = pd.DataFrame(
+                    columns=[
+                        "relationship_type",
+                        "column_a",
+                        "column_b",
+                        "metric",
+                        "metric_value",
+                        "n",
+                    ]
+                )
                 return OperatorResult(
                     tables={
                         "relationship_summary": empty,
@@ -828,7 +933,16 @@ class RelationshipExplainOperator:
             keep = counts[counts >= min_group].index
             sub = sub[sub["cat"].isin(keep)]
             if sub.empty or int(sub["cat"].nunique(dropna=False)) < 2:
-                empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+                empty = pd.DataFrame(
+                    columns=[
+                        "relationship_type",
+                        "column_a",
+                        "column_b",
+                        "metric",
+                        "metric_value",
+                        "n",
+                    ]
+                )
                 return OperatorResult(
                     tables={
                         "relationship_summary": empty,
@@ -837,7 +951,12 @@ class RelationshipExplainOperator:
                     },
                     metrics={},
                     charts={},
-                    summary={"reason": "insufficient_groups", "column_a": col_a, "column_b": col_b, "min_group_size": int(min_group)},
+                    summary={
+                        "reason": "insufficient_groups",
+                        "column_a": col_a,
+                        "column_b": col_b,
+                        "min_group_size": int(min_group),
+                    },
                 )
 
             vals = sub["num"].astype(float)
@@ -851,12 +970,20 @@ class RelationshipExplainOperator:
                 eta2 = float(ss_between / ss_total)
 
             # Detail: per-category stats (bounded).
-            detail = sub.groupby("cat", dropna=False)["num"].agg(count="size", mean="mean", median="median", p25=lambda s: float(s.quantile(0.25)), p75=lambda s: float(s.quantile(0.75)))
+            detail = sub.groupby("cat", dropna=False)["num"].agg(
+                count="size",
+                mean="mean",
+                median="median",
+                p25=lambda s: float(s.quantile(0.25)),
+                p75=lambda s: float(s.quantile(0.75)),
+            )
             detail = detail.reset_index().rename(columns={"cat": "category"})
             detail["category"] = detail["category"].astype(str)
             detail["delta_vs_overall_mean"] = detail["mean"].astype(float) - float(overall)
             detail["_abs_delta"] = detail["delta_vs_overall_mean"].abs()
-            detail = detail.sort_values(["_abs_delta", "count"], ascending=[False, False]).drop(columns=["_abs_delta"])
+            detail = detail.sort_values(["_abs_delta", "count"], ascending=[False, False]).drop(
+                columns=["_abs_delta"]
+            )
             detail = detail.head(max_levels).reset_index(drop=True)
 
             summary = pd.DataFrame(
@@ -894,7 +1021,9 @@ class RelationshipExplainOperator:
         s2, levels_b = _normalize_categorical(df[col_b], max_levels=max_levels)
         ct = pd.crosstab(s1, s2, dropna=False)
         if ct.empty:
-            empty = pd.DataFrame(columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"])
+            empty = pd.DataFrame(
+                columns=["relationship_type", "column_a", "column_b", "metric", "metric_value", "n"]
+            )
             return OperatorResult(
                 tables={
                     "relationship_summary": empty,
@@ -953,9 +1082,19 @@ class RelationshipExplainOperator:
                 "relationship_detail": long,
                 "relationship_sample": pd.DataFrame(),
             },
-            metrics={"cramers_v": v, "n": int(n), "levels_a": int(levels_a), "levels_b": int(levels_b)},
+            metrics={
+                "cramers_v": v,
+                "n": int(n),
+                "levels_a": int(levels_a),
+                "levels_b": int(levels_b),
+            },
             charts={},
-            summary={"relationship_type": "categorical_categorical", "column_a": col_a, "column_b": col_b, "n": int(n)},
+            summary={
+                "relationship_type": "categorical_categorical",
+                "column_a": col_a,
+                "column_b": col_b,
+                "n": int(n),
+            },
         )
 
 
@@ -999,8 +1138,13 @@ class ResampleAggregateOperator:
         if freq not in allowed_freqs:
             freq = "M"
 
-        sub = df[[str(time_col)] + ([str(value_col)] if value_col and str(value_col) in df.columns else [])].copy()
-        sub[str(time_col)] = pd.to_datetime(sub[str(time_col)], errors="coerce", format="mixed", utc=True)
+        sub = df[
+            [str(time_col)]
+            + ([str(value_col)] if value_col and str(value_col) in df.columns else [])
+        ].copy()
+        sub[str(time_col)] = pd.to_datetime(
+            sub[str(time_col)], errors="coerce", format="mixed", utc=True
+        )
         sub = sub.dropna(subset=[str(time_col)])
         if sub.empty:
             out = pd.DataFrame(columns=["period", "count", "value_mean", "value_sum"])
@@ -1014,7 +1158,9 @@ class ResampleAggregateOperator:
         # Choose a frequency that respects max_points (deterministic coarsening only).
         chosen_freq = freq
         for f in allowed_freqs[allowed_freqs.index(freq) :]:
-            n_points = int(sub.set_index(str(time_col)).resample(_pandas_resample_freq(f)).size().shape[0])
+            n_points = int(
+                sub.set_index(str(time_col)).resample(_pandas_resample_freq(f)).size().shape[0]
+            )
             chosen_freq = f
             if n_points <= max_points:
                 break
@@ -1023,7 +1169,11 @@ class ResampleAggregateOperator:
         out = pd.DataFrame({"period": g.size().index})
         out["count"] = g.size().astype(int).values
 
-        if value_col and str(value_col) in sub.columns and pd.api.types.is_numeric_dtype(sub[str(value_col)]):
+        if (
+            value_col
+            and str(value_col) in sub.columns
+            and pd.api.types.is_numeric_dtype(sub[str(value_col)])
+        ):
             out["value_mean"] = g[str(value_col)].mean().astype(float).values
             out["value_sum"] = g[str(value_col)].sum().astype(float).values
         else:
@@ -1033,7 +1183,9 @@ class ResampleAggregateOperator:
         return finish_resample(out, chosen_freq, time_col=str(time_col), value_col=value_col)
 
 
-def finish_resample(out: pd.DataFrame, chosen_freq: str, *, time_col: str, value_col: Any) -> OperatorResult:
+def finish_resample(
+    out: pd.DataFrame, chosen_freq: str, *, time_col: str, value_col: Any
+) -> OperatorResult:
     """Labels, highlights, year-over-year and chart for a trend table (period, count, value_mean,
     value_sum). Shared by the in-memory operator and the batched (disk) path so answers match."""
     periods = pd.to_datetime(out["period"], errors="coerce")
@@ -1056,7 +1208,8 @@ def finish_resample(out: pd.DataFrame, chosen_freq: str, *, time_col: str, value
     if not series.empty:
         hi, lo = series.loc[series[measure].idxmax()], series.loc[series[measure].idxmin()]
         summary.update(
-            first_label=str(series["label"].iloc[0]), last_label=str(series["label"].iloc[-1]),
+            first_label=str(series["label"].iloc[0]),
+            last_label=str(series["label"].iloc[-1]),
             last_value=float(series[measure].iloc[-1]),
             highest={"label": str(hi["label"]), "value": float(hi[measure])},
             lowest={"label": str(lo["label"]), "value": float(lo[measure])},
@@ -1065,17 +1218,30 @@ def finish_resample(out: pd.DataFrame, chosen_freq: str, *, time_col: str, value
         lag = {"M": 12, "Q": 4, "W": 52}.get(chosen_freq)
         if lag and len(series) > lag and float(series[measure].iloc[-1 - lag]) != 0:
             prev = float(series[measure].iloc[-1 - lag])
-            summary["year_earlier"] = {"label": str(series["label"].iloc[-1 - lag]), "value": prev,
-                                       "change_pct": (float(series[measure].iloc[-1]) - prev) / abs(prev) * 100}
+            summary["year_earlier"] = {
+                "label": str(series["label"].iloc[-1 - lag]),
+                "value": prev,
+                "change_pct": (float(series[measure].iloc[-1]) - prev) / abs(prev) * 100,
+            }
         try:
             from app.compute.chart_helpers import build_chart
             from app.ml.visualization import ChartType
 
             what = f"{value_col}" if has_value else "Rows"
-            period = {"D": "Daily", "W": "Weekly", "M": "Monthly", "Q": "Quarterly", "Y": "Yearly"}.get(chosen_freq, "")
-            charts["trend"] = build_chart(series.rename(columns={measure: what, "label": time_col}),
-                                          chart_type=ChartType.LINE, x=time_col, y=what,
-                                          title=f"{period} {'total ' if has_value else ''}{what}".strip())
+            period = {
+                "D": "Daily",
+                "W": "Weekly",
+                "M": "Monthly",
+                "Q": "Quarterly",
+                "Y": "Yearly",
+            }.get(chosen_freq, "")
+            charts["trend"] = build_chart(
+                series.rename(columns={measure: what, "label": time_col}),
+                chart_type=ChartType.LINE,
+                x=time_col,
+                y=what,
+                title=f"{period} {'total ' if has_value else ''}{what}".strip(),
+            )
         except Exception:
             pass
 
@@ -1111,8 +1277,12 @@ class TimeAnomalyScanOperator:
         if df is None or int(df.shape[0]) == 0:
             return OperatorResult(
                 tables={
-                    "time_series": pd.DataFrame(columns=["period", "count", "metric", "metric_kind"]),
-                    "time_events": pd.DataFrame(columns=["period", "event_type", "metric", "delta", "pct_change"]),
+                    "time_series": pd.DataFrame(
+                        columns=["period", "count", "metric", "metric_kind"]
+                    ),
+                    "time_events": pd.DataFrame(
+                        columns=["period", "event_type", "metric", "delta", "pct_change"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1123,8 +1293,12 @@ class TimeAnomalyScanOperator:
         if time_col is None or str(time_col) not in df.columns:
             return OperatorResult(
                 tables={
-                    "time_series": pd.DataFrame(columns=["period", "count", "metric", "metric_kind"]),
-                    "time_events": pd.DataFrame(columns=["period", "event_type", "metric", "delta", "pct_change"]),
+                    "time_series": pd.DataFrame(
+                        columns=["period", "count", "metric", "metric_kind"]
+                    ),
+                    "time_events": pd.DataFrame(
+                        columns=["period", "event_type", "metric", "delta", "pct_change"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1143,7 +1317,11 @@ class TimeAnomalyScanOperator:
         value_kind = "count"
         blocked_value_col = False
         if value_col is None:
-            numeric_cols = [str(c) for c in df.select_dtypes(include=[np.number]).columns.tolist() if str(c) not in pii]
+            numeric_cols = [
+                str(c)
+                for c in df.select_dtypes(include=[np.number]).columns.tolist()
+                if str(c) not in pii
+            ]
             value_col = numeric_cols[0] if numeric_cols else None
         else:
             value_col = str(value_col)
@@ -1162,8 +1340,12 @@ class TimeAnomalyScanOperator:
         if sub.empty:
             return OperatorResult(
                 tables={
-                    "time_series": pd.DataFrame(columns=["period", "count", "metric", "metric_kind"]),
-                    "time_events": pd.DataFrame(columns=["period", "event_type", "metric", "delta", "pct_change"]),
+                    "time_series": pd.DataFrame(
+                        columns=["period", "count", "metric", "metric_kind"]
+                    ),
+                    "time_events": pd.DataFrame(
+                        columns=["period", "event_type", "metric", "delta", "pct_change"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1182,7 +1364,11 @@ class TimeAnomalyScanOperator:
         counts = g.size().astype(int)
 
         metric = counts.astype(float)
-        if value_col and str(value_col) in indexed.columns and pd.api.types.is_numeric_dtype(indexed[str(value_col)]):
+        if (
+            value_col
+            and str(value_col) in indexed.columns
+            and pd.api.types.is_numeric_dtype(indexed[str(value_col)])
+        ):
             metric = g[str(value_col)].sum(min_count=1).astype(float)
             value_kind = "sum"
         else:
@@ -1237,12 +1423,18 @@ class TimeAnomalyScanOperator:
             if delta is not None and prev is not None and prev != 0:
                 pct = float(delta) / float(prev)
 
-            event_type = "change_point" if is_cp and not is_anom else ("anomaly" if is_anom and not is_cp else "anomaly_change_point")
+            event_type = (
+                "change_point"
+                if is_cp and not is_anom
+                else ("anomaly" if is_anom and not is_cp else "anomaly_change_point")
+            )
             events_rows.append(
                 {
                     "period": row.get("period"),
                     "event_type": event_type,
-                    "metric": float(metric_val) if metric_val is not None and pd.notna(metric_val) else None,
+                    "metric": float(metric_val)
+                    if metric_val is not None and pd.notna(metric_val)
+                    else None,
                     "delta": delta,
                     "pct_change": pct,
                     "is_anomaly": bool(is_anom),
@@ -1252,9 +1444,23 @@ class TimeAnomalyScanOperator:
 
         events = pd.DataFrame(events_rows)
         if not events.empty:
-            events = events.drop_duplicates(subset=["period", "event_type"]).head(max_events).reset_index(drop=True)
+            events = (
+                events.drop_duplicates(subset=["period", "event_type"])
+                .head(max_events)
+                .reset_index(drop=True)
+            )
         else:
-            events = pd.DataFrame(columns=["period", "event_type", "metric", "delta", "pct_change", "is_anomaly", "is_change_point"])
+            events = pd.DataFrame(
+                columns=[
+                    "period",
+                    "event_type",
+                    "metric",
+                    "delta",
+                    "pct_change",
+                    "is_anomaly",
+                    "is_change_point",
+                ]
+            )
 
         periods = pd.to_datetime(out["period"], errors="coerce")
         if getattr(periods.dt, "tz", None) is not None:
@@ -1272,7 +1478,11 @@ class TimeAnomalyScanOperator:
 
         return OperatorResult(
             tables={"time_series": out, "time_events": events},
-            metrics={"points": int(out.shape[0]), "anomalies": int(anomalies), "change_points": int(change_points)},
+            metrics={
+                "points": int(out.shape[0]),
+                "anomalies": int(anomalies),
+                "change_points": int(change_points),
+            },
             charts={},
             summary={
                 "time_column": str(time_col),
@@ -1294,7 +1504,9 @@ class SegmentSummaryOperator:
     def run(self, ctx: OperatorContext, params: dict[str, Any]) -> OperatorResult:
         df = ctx.df
         if df is None or int(df.shape[0]) == 0:
-            out = pd.DataFrame(columns=["group", "count", "value_mean", "value_sum", "value_median"])
+            out = pd.DataFrame(
+                columns=["group", "count", "value_mean", "value_sum", "value_median"]
+            )
             return OperatorResult(
                 tables={"segments": out},
                 metrics={},
@@ -1308,7 +1520,9 @@ class SegmentSummaryOperator:
         group_by = params.get("group_by")
         pii = _pii_columns(ctx)
         if group_by is not None and str(group_by) in pii:
-            out = pd.DataFrame(columns=["group", "count", "value_mean", "value_sum", "value_median"])
+            out = pd.DataFrame(
+                columns=["group", "count", "value_mean", "value_sum", "value_median"]
+            )
             return OperatorResult(
                 tables={"segments": out},
                 metrics={},
@@ -1332,7 +1546,9 @@ class SegmentSummaryOperator:
             group_by = candidates[0][0] if candidates else None
 
         if group_by is None or str(group_by) not in df.columns:
-            out = pd.DataFrame(columns=["group", "count", "value_mean", "value_sum", "value_median"])
+            out = pd.DataFrame(
+                columns=["group", "count", "value_mean", "value_sum", "value_median"]
+            )
             return OperatorResult(
                 tables={"segments": out},
                 metrics={},
@@ -1349,7 +1565,11 @@ class SegmentSummaryOperator:
         g = df.groupby(str(group_by), dropna=False)
         out = g.size().to_frame("count")
 
-        if value_column and str(value_column) in df.columns and pd.api.types.is_numeric_dtype(df[str(value_column)]):
+        if (
+            value_column
+            and str(value_column) in df.columns
+            and pd.api.types.is_numeric_dtype(df[str(value_column)])
+        ):
             values = g[str(value_column)]
             out["value_mean"] = values.mean()
             out["value_sum"] = values.sum()
@@ -1495,14 +1715,30 @@ class PrivacyRiskScanOperator:
                 )
 
         out = pd.DataFrame(rows)
-        pii_cols = int(out["is_potential_pii"].sum()) if not out.empty and "is_potential_pii" in out.columns else 0
-        uid_cols = int(out["is_unique_identifier"].sum()) if not out.empty and "is_unique_identifier" in out.columns else 0
+        pii_cols = (
+            int(out["is_potential_pii"].sum())
+            if not out.empty and "is_potential_pii" in out.columns
+            else 0
+        )
+        uid_cols = (
+            int(out["is_unique_identifier"].sum())
+            if not out.empty and "is_unique_identifier" in out.columns
+            else 0
+        )
 
         return OperatorResult(
             tables={"risk": out},
-            metrics={"pii_columns": int(pii_cols), "identifier_columns": int(uid_cols), "columns": int(out.shape[0])},
+            metrics={
+                "pii_columns": int(pii_cols),
+                "identifier_columns": int(uid_cols),
+                "columns": int(out.shape[0]),
+            },
             charts={},
-            summary={"pii_columns": int(pii_cols), "identifier_columns": int(uid_cols), "columns": int(out.shape[0])},
+            summary={
+                "pii_columns": int(pii_cols),
+                "identifier_columns": int(uid_cols),
+                "columns": int(out.shape[0]),
+            },
         )
 
 
@@ -1517,12 +1753,28 @@ class MissingnessPatternsOperator:
                 tables={
                     "missing_columns": pd.DataFrame(columns=["column", "null_count", "null_pct"]),
                     "missingness_by_category": pd.DataFrame(
-                        columns=["target_column", "group_column", "group_value", "group_count", "missing_pct", "delta_vs_overall"]
+                        columns=[
+                            "target_column",
+                            "group_column",
+                            "group_value",
+                            "group_count",
+                            "missing_pct",
+                            "delta_vs_overall",
+                        ]
                     ),
                     "missingness_numeric_assoc": pd.DataFrame(
-                        columns=["target_column", "related_numeric", "mean_missing", "mean_present", "delta", "missing_count"]
+                        columns=[
+                            "target_column",
+                            "related_numeric",
+                            "mean_missing",
+                            "mean_present",
+                            "delta",
+                            "missing_count",
+                        ]
                     ),
-                    "missingness_over_time": pd.DataFrame(columns=["period", "target_column", "missing_pct", "count"]),
+                    "missingness_over_time": pd.DataFrame(
+                        columns=["period", "target_column", "missing_pct", "count"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1551,11 +1803,18 @@ class MissingnessPatternsOperator:
 
         if not selected:
             selected = (
-                missing_tbl[missing_tbl["null_count"] > 0]["column"].astype(str).head(top_n).tolist()
+                missing_tbl[missing_tbl["null_count"] > 0]["column"]
+                .astype(str)
+                .head(top_n)
+                .tolist()
             )
         selected = selected[:top_n]
 
-        missing_cols = missing_tbl[missing_tbl["column"].astype(str).isin(selected)].copy().reset_index(drop=True)
+        missing_cols = (
+            missing_tbl[missing_tbl["column"].astype(str).isin(selected)]
+            .copy()
+            .reset_index(drop=True)
+        )
 
         # Choose bounded categorical columns for grouping (exclude PII/time/high-cardinality).
         time_col = params.get("time_column") or _infer_time_column(ctx)
@@ -1612,13 +1871,21 @@ class MissingnessPatternsOperator:
                     gmiss = tmp.groupby("g", dropna=False)["m"].sum().rename("missing_count")
                 except Exception:
                     continue
-                out = pd.concat([gsize, gmiss], axis=1).reset_index().rename(columns={"g": "group_value"})
-                out["missing_pct"] = out["missing_count"].astype(float) / out["group_count"].astype(float).clip(lower=1.0)
+                out = (
+                    pd.concat([gsize, gmiss], axis=1)
+                    .reset_index()
+                    .rename(columns={"g": "group_value"})
+                )
+                out["missing_pct"] = out["missing_count"].astype(float) / out["group_count"].astype(
+                    float
+                ).clip(lower=1.0)
                 out = out[out["group_count"] >= int(min_group_count)]
                 if out.empty:
                     continue
                 out["delta_vs_overall"] = out["missing_pct"].astype(float) - float(overall)
-                out = out.sort_values(["missing_pct", "group_count"], ascending=[False, False]).head(k)
+                out = out.sort_values(
+                    ["missing_pct", "group_count"], ascending=[False, False]
+                ).head(k)
                 for _, r in out.iterrows():
                     by_cat_rows.append(
                         {
@@ -1664,7 +1931,12 @@ class MissingnessPatternsOperator:
         num_assoc = pd.DataFrame(num_assoc_rows)
         if not num_assoc.empty and "delta" in num_assoc.columns:
             num_assoc["_abs_delta"] = num_assoc["delta"].abs()
-            num_assoc = num_assoc.sort_values("_abs_delta", ascending=False).drop(columns=["_abs_delta"]).head(200).reset_index(drop=True)
+            num_assoc = (
+                num_assoc.sort_values("_abs_delta", ascending=False)
+                .drop(columns=["_abs_delta"])
+                .head(200)
+                .reset_index(drop=True)
+            )
 
         # Missingness over time (optional).
         over_time = pd.DataFrame(columns=["period", "target_column", "missing_pct", "count"])
@@ -1681,8 +1953,13 @@ class MissingnessPatternsOperator:
             sub[str(time_col)] = pd.to_datetime(sub[str(time_col)], errors="coerce", utc=False)
             sub = sub.dropna(subset=[str(time_col)])
             if not sub.empty:
-                flags = pd.DataFrame({c: sub[c].isna().astype(int) for c in selected if c in sub.columns})
-                tmp = pd.concat([sub[[str(time_col)]].reset_index(drop=True), flags.reset_index(drop=True)], axis=1)
+                flags = pd.DataFrame(
+                    {c: sub[c].isna().astype(int) for c in selected if c in sub.columns}
+                )
+                tmp = pd.concat(
+                    [sub[[str(time_col)]].reset_index(drop=True), flags.reset_index(drop=True)],
+                    axis=1,
+                )
                 tmp = tmp.set_index(str(time_col)).sort_index()
 
                 chosen = freq
@@ -1749,9 +2026,32 @@ class OutlierExplainOperator:
         if numeric.empty:
             return OperatorResult(
                 tables={
-                    "outlier_columns": pd.DataFrame(columns=["column", "outlier_count", "outlier_pct", "lower_bound", "upper_bound"]),
-                    "outlier_quantiles": pd.DataFrame(columns=["column", "p01", "p05", "p25", "p50", "p75", "p95", "p99", "min", "max"]),
-                    "outliers_over_time": pd.DataFrame(columns=["period", "outlier_rows", "outlier_row_pct", "count"]),
+                    "outlier_columns": pd.DataFrame(
+                        columns=[
+                            "column",
+                            "outlier_count",
+                            "outlier_pct",
+                            "lower_bound",
+                            "upper_bound",
+                        ]
+                    ),
+                    "outlier_quantiles": pd.DataFrame(
+                        columns=[
+                            "column",
+                            "p01",
+                            "p05",
+                            "p25",
+                            "p50",
+                            "p75",
+                            "p95",
+                            "p99",
+                            "min",
+                            "max",
+                        ]
+                    ),
+                    "outliers_over_time": pd.DataFrame(
+                        columns=["period", "outlier_rows", "outlier_row_pct", "count"]
+                    ),
                 },
                 metrics={"numeric_columns": 0},
                 charts={},
@@ -1786,7 +2086,15 @@ class OutlierExplainOperator:
             outliers = int(((series < lo) | (series > hi)).sum())
             pct = float(outliers) / float(total) if total > 0 else 0.0
             bounds[str(col)] = (lo, hi, outliers, pct)
-            rows.append({"column": str(col), "outlier_count": outliers, "outlier_pct": pct, "lower_bound": lo, "upper_bound": hi})
+            rows.append(
+                {
+                    "column": str(col),
+                    "outlier_count": outliers,
+                    "outlier_pct": pct,
+                    "lower_bound": lo,
+                    "upper_bound": hi,
+                }
+            )
 
         scan = pd.DataFrame(rows).sort_values("outlier_pct", ascending=False).reset_index(drop=True)
         if not selected:
@@ -1843,7 +2151,12 @@ class OutlierExplainOperator:
                     m = (s < lo) | (s > hi)
                     mask_any = m if mask_any is None else (mask_any | m)
                 if mask_any is not None:
-                    tmp = pd.DataFrame({"t": sub[str(time_col)].values, "out": mask_any.loc[sub.index].astype(int).values})
+                    tmp = pd.DataFrame(
+                        {
+                            "t": sub[str(time_col)].values,
+                            "out": mask_any.loc[sub.index].astype(int).values,
+                        }
+                    )
                     tmp["t"] = pd.to_datetime(tmp["t"], errors="coerce", utc=False)
                     tmp = tmp.dropna(subset=["t"])
                     if not tmp.empty:
@@ -1858,8 +2171,16 @@ class OutlierExplainOperator:
                         g = tmp.resample(_pandas_resample_freq(chosen))
                         counts = g.size().astype(int)
                         outs = g["out"].sum().astype(int)
-                        outdf = pd.DataFrame({"period": counts.index, "count": counts.values, "outlier_rows": outs.values})
-                        outdf["outlier_row_pct"] = outdf["outlier_rows"].astype(float) / outdf["count"].astype(float).clip(lower=1.0)
+                        outdf = pd.DataFrame(
+                            {
+                                "period": counts.index,
+                                "count": counts.values,
+                                "outlier_rows": outs.values,
+                            }
+                        )
+                        outdf["outlier_row_pct"] = outdf["outlier_rows"].astype(float) / outdf[
+                            "count"
+                        ].astype(float).clip(lower=1.0)
                         periods = pd.to_datetime(outdf["period"], errors="coerce")
                         if getattr(periods.dt, "tz", None) is not None:
                             periods = periods.dt.tz_convert(None)
@@ -1867,12 +2188,18 @@ class OutlierExplainOperator:
                         over_time = outdf[["period", "outlier_rows", "outlier_row_pct", "count"]]
 
         return OperatorResult(
-            tables={"outlier_columns": explain_cols, "outlier_quantiles": quantiles, "outliers_over_time": over_time},
+            tables={
+                "outlier_columns": explain_cols,
+                "outlier_quantiles": quantiles,
+                "outliers_over_time": over_time,
+            },
             metrics={"numeric_columns": int(numeric.shape[1]), "targets": int(len(selected))},
             charts={},
             summary={
                 "targets": [str(c) for c in selected],
-                "time_column": str(time_col) if time_col and str(time_col) in ctx.df.columns else None,
+                "time_column": str(time_col)
+                if time_col and str(time_col) in ctx.df.columns
+                else None,
                 "freq": chosen_freq,
             },
         )
@@ -1887,8 +2214,12 @@ class SegmentDeepDiveOperator:
         if df is None or int(df.shape[0]) == 0:
             return OperatorResult(
                 tables={
-                    "segment_summary": pd.DataFrame(columns=["group", "count", "value_mean", "value_sum", "value_median"]),
-                    "segment_numeric_diff": pd.DataFrame(columns=["group", "column", "group_mean", "overall_mean", "delta", "count"]),
+                    "segment_summary": pd.DataFrame(
+                        columns=["group", "count", "value_mean", "value_sum", "value_median"]
+                    ),
+                    "segment_numeric_diff": pd.DataFrame(
+                        columns=["group", "column", "group_mean", "overall_mean", "delta", "count"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1919,8 +2250,12 @@ class SegmentDeepDiveOperator:
         if group_by is None or str(group_by) not in df.columns:
             return OperatorResult(
                 tables={
-                    "segment_summary": pd.DataFrame(columns=["group", "count", "value_mean", "value_sum", "value_median"]),
-                    "segment_numeric_diff": pd.DataFrame(columns=["group", "column", "group_mean", "overall_mean", "delta", "count"]),
+                    "segment_summary": pd.DataFrame(
+                        columns=["group", "count", "value_mean", "value_sum", "value_median"]
+                    ),
+                    "segment_numeric_diff": pd.DataFrame(
+                        columns=["group", "column", "group_mean", "overall_mean", "delta", "count"]
+                    ),
                 },
                 metrics={},
                 charts={},
@@ -1929,7 +2264,11 @@ class SegmentDeepDiveOperator:
 
         value_col = params.get("value_column")
         if value_col is None:
-            numeric_cols = [str(c) for c in df.select_dtypes(include=[np.number]).columns.tolist() if str(c) not in pii]
+            numeric_cols = [
+                str(c)
+                for c in df.select_dtypes(include=[np.number]).columns.tolist()
+                if str(c) not in pii
+            ]
             value_col = numeric_cols[0] if numeric_cols else None
 
         g = df.groupby(str(group_by), dropna=False)
@@ -1937,7 +2276,11 @@ class SegmentDeepDiveOperator:
         out = counts.reset_index().rename(columns={str(group_by): "group"})
         out["group"] = out["group"].astype(str)
 
-        if value_col and str(value_col) in df.columns and pd.api.types.is_numeric_dtype(df[str(value_col)]):
+        if (
+            value_col
+            and str(value_col) in df.columns
+            and pd.api.types.is_numeric_dtype(df[str(value_col)])
+        ):
             out["value_mean"] = g[str(value_col)].mean().astype(float).values
             out["value_sum"] = g[str(value_col)].sum().astype(float).values
             out["value_median"] = g[str(value_col)].median().astype(float).values
@@ -1951,13 +2294,19 @@ class SegmentDeepDiveOperator:
         # Numeric diffs vs overall (bounded).
         max_numeric = int(params.get("max_numeric_columns", 8))
         max_numeric = max(1, min(max_numeric, 25))
-        numeric_cols = [str(c) for c in df.select_dtypes(include=[np.number]).columns.tolist() if str(c) not in pii]
+        numeric_cols = [
+            str(c)
+            for c in df.select_dtypes(include=[np.number]).columns.tolist()
+            if str(c) not in pii
+        ]
         numeric_cols = numeric_cols[:max_numeric]
         diff_rows: list[dict[str, Any]] = []
         if numeric_cols:
             overall = df[numeric_cols].mean(numeric_only=True)
             top_groups = out["group"].astype(str).tolist()
-            sub = df[df[str(group_by)].astype(str).isin(top_groups)][[str(group_by)] + numeric_cols].copy()
+            sub = df[df[str(group_by)].astype(str).isin(top_groups)][
+                [str(group_by)] + numeric_cols
+            ].copy()
             sub[str(group_by)] = sub[str(group_by)].astype(str)
             means = sub.groupby(str(group_by), dropna=False)[numeric_cols].mean(numeric_only=True)
             sizes = sub.groupby(str(group_by), dropna=False).size()
@@ -1983,13 +2332,22 @@ class SegmentDeepDiveOperator:
         diffs = pd.DataFrame(diff_rows)
         if not diffs.empty and "delta" in diffs.columns:
             diffs["_abs"] = diffs["delta"].abs()
-            diffs = diffs.sort_values("_abs", ascending=False).drop(columns=["_abs"]).head(250).reset_index(drop=True)
+            diffs = (
+                diffs.sort_values("_abs", ascending=False)
+                .drop(columns=["_abs"])
+                .head(250)
+                .reset_index(drop=True)
+            )
 
         return OperatorResult(
             tables={"segment_summary": out, "segment_numeric_diff": diffs},
             metrics={"group_by": str(group_by), "segments": int(out.shape[0])},
             charts={},
-            summary={"group_by": str(group_by), "value_column": str(value_col) if value_col else None, "segments": int(out.shape[0])},
+            summary={
+                "group_by": str(group_by),
+                "value_column": str(value_col) if value_col else None,
+                "segments": int(out.shape[0]),
+            },
         )
 
 
@@ -2017,28 +2375,48 @@ class MeasureAggregateOperator:
             if axis in _pii_columns(ctx):
                 raise ValueError("Select a non-sensitive date column")
             cal = RetailCalendar(**params["retail_calendar"])
-            dates = pd.to_datetime(ctx.df[axis], errors="coerce", format="mixed", utc=True).dt.tz_localize(None)
+            dates = pd.to_datetime(
+                ctx.df[axis], errors="coerce", format="mixed", utc=True
+            ).dt.tz_localize(None)
             valid = dates.dropna()
             table = pd.DataFrame(columns=["group", "value"])
             if not valid.empty:
-                bins = list(cal.buckets(valid.min().date(), valid.max().date(), params["retail_unit"]))
+                bins = list(
+                    cal.buckets(valid.min().date(), valid.max().date(), params["retail_unit"])
+                )
                 edges = [pd.Timestamp(b[0]) for b in bins] + [pd.Timestamp(bins[-1][1])]
                 keys = pd.cut(dates, edges, labels=[b[2] for b in bins], right=False)
                 grouped = values.groupby(keys, observed=True)
                 result = grouped.sum(min_count=1) if agg == "sum" else grouped.agg(agg)
                 table = result.rename_axis("group").reset_index(name="value")
-            return OperatorResult(tables={"result": table.head(1000)}, metrics={}, charts={},
-                                  summary={**params, "group_by": "retail " + params["retail_unit"],
-                                           "undated_rows": int(dates.isna().sum()), "groups_truncated": len(table) > 1000})
+            return OperatorResult(
+                tables={"result": table.head(1000)},
+                metrics={},
+                charts={},
+                summary={
+                    **params,
+                    "group_by": "retail " + params["retail_unit"],
+                    "undated_rows": int(dates.isna().sum()),
+                    "groups_truncated": len(table) > 1000,
+                },
+            )
         if group:
             grouped = values.groupby(ctx.df[group], dropna=False, observed=True)
             result = grouped.sum(min_count=1) if agg == "sum" else grouped.agg(agg)
-            table = result.sort_values(ascending=False, kind="stable").rename_axis("group").reset_index(name="value")
+            table = (
+                result.sort_values(ascending=False, kind="stable")
+                .rename_axis("group")
+                .reset_index(name="value")
+            )
         else:
             value = values.sum(min_count=1) if agg == "sum" else values.agg(agg)
             table = pd.DataFrame({"value": [value]})
-        return OperatorResult(tables={"result": table}, metrics={}, charts={},
-                              summary={"value_column": measure, "group_by": group, "aggregation": agg})
+        return OperatorResult(
+            tables={"result": table},
+            metrics={},
+            charts={},
+            summary={"value_column": measure, "group_by": group, "aggregation": agg},
+        )
 
     @staticmethod
     def _count(ctx: OperatorContext, measure: Any, group: Any, agg: str) -> OperatorResult:
@@ -2046,9 +2424,13 @@ class MeasureAggregateOperator:
         df = ctx.df
         if agg == "distinct_count":
             if not measure:
-                raise ValueError("distinct_count needs the column whose distinct values are counted")
+                raise ValueError(
+                    "distinct_count needs the column whose distinct values are counted"
+                )
             if group:
-                result = df.groupby(df[group], dropna=False, observed=True)[measure].nunique(dropna=True)
+                result = df.groupby(df[group], dropna=False, observed=True)[measure].nunique(
+                    dropna=True
+                )
             else:
                 table = pd.DataFrame({"value": [int(df[measure].nunique(dropna=True))]})
         elif group:
@@ -2056,9 +2438,18 @@ class MeasureAggregateOperator:
         else:
             table = pd.DataFrame({"value": [int(len(df))]})
         if group:
-            table = result.astype(int).sort_values(ascending=False, kind="stable").rename_axis("group").reset_index(name="value")
-        return OperatorResult(tables={"result": table}, metrics={}, charts={},
-                              summary={"value_column": measure, "group_by": group, "aggregation": agg})
+            table = (
+                result.astype(int)
+                .sort_values(ascending=False, kind="stable")
+                .rename_axis("group")
+                .reset_index(name="value")
+            )
+        return OperatorResult(
+            tables={"result": table},
+            metrics={},
+            charts={},
+            summary={"value_column": measure, "group_by": group, "aggregation": agg},
+        )
 
 
 def _matches_value(series: pd.Series, value: Any) -> pd.Series:
@@ -2092,20 +2483,36 @@ class RateOperator:
         frame = pd.DataFrame({"hit": hit.astype(int), "known": known.astype(int)})
         if group:
             frame["group"] = df[group]
-            agg = frame.groupby("group", dropna=False, observed=True).agg(matching=("hit", "sum"), rows=("known", "sum"))
+            agg = frame.groupby("group", dropna=False, observed=True).agg(
+                matching=("hit", "sum"), rows=("known", "sum")
+            )
             agg = agg[agg["rows"] > 0]
             agg["rate"] = agg["matching"] / agg["rows"]
-            table = agg.reset_index().sort_values(["rate", "rows"], ascending=[bool(params.get("ascending")), False], kind="stable")
+            table = agg.reset_index().sort_values(
+                ["rate", "rows"], ascending=[bool(params.get("ascending")), False], kind="stable"
+            )
         else:
             rows = int(frame["known"].sum())
             matching = int(frame["hit"].sum())
-            table = pd.DataFrame({"rate": [matching / rows if rows else None], "matching": [matching], "rows": [rows]})
+            table = pd.DataFrame(
+                {
+                    "rate": [matching / rows if rows else None],
+                    "matching": [matching],
+                    "rows": [rows],
+                }
+            )
         table["rate_pct"] = table["rate"] * 100
         cols = (["group"] if group else []) + ["rate", "rate_pct", "matching", "rows"]
         return OperatorResult(
-            tables={"result": table[cols].head(1000)}, metrics={}, charts={},
-            summary={"column": column, "positive_value": positive, "group_by": group,
-                     "rows_missing_value": int((~known).sum())},
+            tables={"result": table[cols].head(1000)},
+            metrics={},
+            charts={},
+            summary={
+                "column": column,
+                "positive_value": positive,
+                "group_by": group,
+                "rows_missing_value": int((~known).sum()),
+            },
         )
 
 

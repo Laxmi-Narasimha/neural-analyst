@@ -1,9 +1,8 @@
-# Share links for artifacts (initially: report artifacts only).
-#
-# Design notes:
-# - Token is returned only on creation; DB stores only a sha256 hash.
-# - Public read is read-only and does not require auth (token is the auth).
-# - We intentionally restrict public sharing to REPORT artifacts in OSS mode.
+"""Public links to report artifacts.
+
+The token is returned once, on creation; only its SHA-256 hash is stored. Reading a shared
+report needs no sign-in because the token is the credential.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_permission
-from app.api.schemas import APIResponse, PublicReportResponse, ReportShareCreateRequest, ReportShareResponse
+from app.api.schemas import (
+    APIResponse,
+    PublicReportResponse,
+    ReportShareCreateRequest,
+    ReportShareResponse,
+)
 from app.compute.artifacts import ArtifactStore
 from app.core.exceptions import DataNotFoundException
 from app.models import Artifact as ArtifactModel
@@ -53,7 +57,7 @@ async def create_report_share(
     q = select(ArtifactModel).where(
         ArtifactModel.id == artifact_id,
         ArtifactModel.owner_id == user.user_id,
-        ArtifactModel.is_deleted == False,  # noqa: E712
+        ArtifactModel.is_deleted.is_(False),  # noqa: E712
     )
     artifact = (await db.execute(q)).scalars().first()
     if artifact is None:
@@ -67,7 +71,9 @@ async def create_report_share(
             days = int(request.expires_days)
             expires_at = _utcnow() + timedelta(days=days)  # type: ignore[name-defined]
         except Exception:
-            raise HTTPException(status_code=400, detail="expires_days must be an integer number of days")
+            raise HTTPException(
+                status_code=400, detail="expires_days must be an integer number of days"
+            )
 
     # Token is returned once; store only a hash.
     for _ in range(5):
@@ -88,7 +94,12 @@ async def create_report_share(
             await db.refresh(share)
             share_path = f"/share/reports/{token}"
             return APIResponse.success(
-                data=ReportShareResponse(share_id=share.id, share_token=token, share_path=share_path, expires_at=expires_at),
+                data=ReportShareResponse(
+                    share_id=share.id,
+                    share_token=token,
+                    share_path=share_path,
+                    expires_at=expires_at,
+                ),
                 message="Share link created",
             )
         except IntegrityError:
@@ -122,7 +133,9 @@ async def revoke_report_share(
     if share.revoked_at is None:
         share.revoked_at = _utcnow()
         await db.commit()
-    return APIResponse.success(data={"share_id": str(share.id), "revoked_at": share.revoked_at}, message="Share revoked")
+    return APIResponse.success(
+        data={"share_id": str(share.id), "revoked_at": share.revoked_at}, message="Share revoked"
+    )
 
 
 @public_router.get(
@@ -148,11 +161,11 @@ async def get_shared_report(
         .join(UserModel, UserModel.id == ArtifactModel.owner_id)
         .where(
             UserModel.is_active == True,  # noqa: E712
-            UserModel.is_deleted == False,  # noqa: E712
+            UserModel.is_deleted.is_(False),  # noqa: E712
             ArtifactShareModel.token_hash == h,
             ArtifactShareModel.revoked_at.is_(None),
             or_(ArtifactShareModel.expires_at.is_(None), ArtifactShareModel.expires_at > now),
-            ArtifactModel.is_deleted == False,  # noqa: E712
+            ArtifactModel.is_deleted.is_(False),  # noqa: E712
             ArtifactModel.artifact_type == ModelArtifactType.REPORT,
         )
     )

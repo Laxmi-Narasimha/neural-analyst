@@ -42,20 +42,37 @@ class DatasetPurgeService:
 
     async def purge_dataset(self, dataset_id: UUID, job_id: Optional[UUID] = None) -> None:
         set_request_context(request_id=str(job_id or dataset_id))
-        context = LogContext(component="DatasetPurgeService", operation="purge_dataset", request_id=str(dataset_id))
+        context = LogContext(
+            component="DatasetPurgeService", operation="purge_dataset", request_id=str(dataset_id)
+        )
 
         owner_id: UUID | None = None
 
         try:
             async with db_manager.session() as session:
-                ds = (await session.execute(select(Dataset).where(Dataset.id == dataset_id))).scalars().first()
+                ds = (
+                    (await session.execute(select(Dataset).where(Dataset.id == dataset_id)))
+                    .scalars()
+                    .first()
+                )
                 if ds is None:
-                    logger.warning("Dataset not found for purge", context=context, dataset_id=str(dataset_id))
+                    logger.warning(
+                        "Dataset not found for purge", context=context, dataset_id=str(dataset_id)
+                    )
                     if job_id is not None:
-                        job = (await session.execute(
-                            select(Job).where(Job.id == job_id, Job.is_deleted == False)  # noqa: E712
-                        )).scalars().first()
-                        if job is not None and job.status not in {JobStatus.COMPLETED, JobStatus.CANCELLED}:
+                        job = (
+                            (
+                                await session.execute(
+                                    select(Job).where(Job.id == job_id, Job.is_deleted.is_(False))  # noqa: E712
+                                )
+                            )
+                            .scalars()
+                            .first()
+                        )
+                        if job is not None and job.status not in {
+                            JobStatus.COMPLETED,
+                            JobStatus.CANCELLED,
+                        }:
                             job.status = JobStatus.COMPLETED
                             job.progress = 1.0
                             job.completed_at = datetime.utcnow()
@@ -75,12 +92,24 @@ class DatasetPurgeService:
                 if job_id is not None:
                     job = await JobService(session).get(job_id, owner_id=owner_id)
                     if job is None:
-                        logger.warning("Purge job not found", context=context, dataset_id=str(dataset_id), job_id=str(job_id))
+                        logger.warning(
+                            "Purge job not found",
+                            context=context,
+                            dataset_id=str(dataset_id),
+                            job_id=str(job_id),
+                        )
                     else:
                         if job.status == JobStatus.CANCELLED:
-                            logger.info("Dataset purge cancelled before start", context=context, dataset_id=str(dataset_id), job_id=str(job_id))
+                            logger.info(
+                                "Dataset purge cancelled before start",
+                                context=context,
+                                dataset_id=str(dataset_id),
+                                job_id=str(job_id),
+                            )
                             return
-                        await JobService(session).set_running(job_id, owner_id=owner_id, message="Purging dataset blobs")
+                        await JobService(session).set_running(
+                            job_id, owner_id=owner_id, message="Purging dataset blobs"
+                        )
 
                 # Collect all storage paths while metadata still exists.
                 obj = get_object_store()
@@ -90,27 +119,45 @@ class DatasetPurgeService:
                 if str(ds.file_path or "").strip():
                     paths.add(str(ds.file_path))
 
-                ver_rows = (await session.execute(
-                    select(DatasetVersion.file_path).where(DatasetVersion.dataset_id == dataset_id)
-                )).scalars().all()
+                ver_rows = (
+                    (
+                        await session.execute(
+                            select(DatasetVersion.file_path).where(
+                                DatasetVersion.dataset_id == dataset_id
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 for p in ver_rows:
                     if str(p or "").strip():
                         paths.add(str(p))
 
-                art_rows = (await session.execute(
-                    select(Artifact.manifest_path, Artifact.data_path).where(Artifact.dataset_id == dataset_id)
-                )).all()
+                art_rows = (
+                    await session.execute(
+                        select(Artifact.manifest_path, Artifact.data_path).where(
+                            Artifact.dataset_id == dataset_id
+                        )
+                    )
+                ).all()
                 for mp, dp in art_rows:
                     if str(mp or "").strip():
                         paths.add(str(mp))
                     if str(dp or "").strip():
                         paths.add(str(dp))
 
-                model_rows = (await session.execute(
-                    select(MLModel.model_path)
-                    .join(Analysis, MLModel.analysis_id == Analysis.id)
-                    .where(Analysis.dataset_id == dataset_id)
-                )).scalars().all()
+                model_rows = (
+                    (
+                        await session.execute(
+                            select(MLModel.model_path)
+                            .join(Analysis, MLModel.analysis_id == Analysis.id)
+                            .where(Analysis.dataset_id == dataset_id)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 for p in model_rows:
                     if str(p or "").strip():
                         paths.add(str(p))
@@ -125,7 +172,12 @@ class DatasetPurgeService:
                     if job is not None:
                         await session.refresh(job)
                         if job.status == JobStatus.CANCELLED:
-                            logger.info("Dataset purge cancelled", context=context, dataset_id=str(dataset_id), job_id=str(job_id))
+                            logger.info(
+                                "Dataset purge cancelled",
+                                context=context,
+                                dataset_id=str(dataset_id),
+                                job_id=str(job_id),
+                            )
                             return
 
                     try:
@@ -133,14 +185,22 @@ class DatasetPurgeService:
                         if ok:
                             deleted.append(sp)
                         else:
-                            failed.append({"path": sp, "error": "refused to delete path (outside managed roots)"})
+                            failed.append(
+                                {
+                                    "path": sp,
+                                    "error": "refused to delete path (outside managed roots)",
+                                }
+                            )
                     except Exception as e:
                         failed.append({"path": sp, "error": str(e)})
 
                     if job is not None:
                         prog = 0.05 + 0.75 * ((i + 1) / total)
                         await JobService(session).update_progress(
-                            job.id, owner_id=owner_id, progress=prog, message="Deleting stored objects"
+                            job.id,
+                            owner_id=owner_id,
+                            progress=prog,
+                            message="Deleting stored objects",
                         )
 
                 # Best-effort: prune cache so purged datasets do not leave local residue.
@@ -154,7 +214,9 @@ class DatasetPurgeService:
 
                     prune_orphans()
                 except Exception as e:
-                    logger.warning("Could not prune SQL copies after purge", context=context, error=str(e))
+                    logger.warning(
+                        "Could not prune SQL copies after purge", context=context, error=str(e)
+                    )
                 if owner_id is not None:
                     try:
                         from app.ml.model_registry import get_model_registry
@@ -196,7 +258,9 @@ class DatasetPurgeService:
 
                 # Hard-delete rows that do not cascade via the dataset FK.
                 await session.execute(delete(Artifact).where(Artifact.dataset_id == dataset_id))
-                await session.execute(delete(DataAdequacySession).where(DataAdequacySession.dataset_id == dataset_id))
+                await session.execute(
+                    delete(DataAdequacySession).where(DataAdequacySession.dataset_id == dataset_id)
+                )
 
                 # Hard-delete dependent metadata explicitly. This avoids ORM attempting to NULL-out
                 # non-nullable foreign keys and is robust even when SQLite foreign key cascades
@@ -204,8 +268,12 @@ class DatasetPurgeService:
                 analysis_ids = select(Analysis.id).where(Analysis.dataset_id == dataset_id)
                 await session.execute(delete(MLModel).where(MLModel.analysis_id.in_(analysis_ids)))
                 await session.execute(delete(Analysis).where(Analysis.dataset_id == dataset_id))
-                await session.execute(delete(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id))
-                await session.execute(delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id))
+                await session.execute(
+                    delete(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
+                )
+                await session.execute(
+                    delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id)
+                )
                 await session.execute(delete(Job).where(Job.dataset_id == dataset_id))
                 await session.execute(delete(Dataset).where(Dataset.id == dataset_id))
                 await session.commit()
@@ -222,16 +290,26 @@ class DatasetPurgeService:
                         message="Dataset purged",
                     )
 
-                logger.info("Dataset purged", context=context, dataset_id=str(dataset_id), deleted_count=len(deleted))
+                logger.info(
+                    "Dataset purged",
+                    context=context,
+                    dataset_id=str(dataset_id),
+                    deleted_count=len(deleted),
+                )
 
         except Exception as e:
             tb = traceback.format_exc()
-            logger.error("Dataset purge failed", context=context, dataset_id=str(dataset_id), error=str(e))
+            logger.error(
+                "Dataset purge failed", context=context, dataset_id=str(dataset_id), error=str(e)
+            )
             try:
                 if owner_id is not None and job_id is not None:
                     async with db_manager.session() as session:
                         job = await JobService(session).get(job_id, owner_id=owner_id)
-                        if job is not None and job.status not in {JobStatus.COMPLETED, JobStatus.CANCELLED}:
+                        if job is not None and job.status not in {
+                            JobStatus.COMPLETED,
+                            JobStatus.CANCELLED,
+                        }:
                             job.status = JobStatus.FAILED
                             job.completed_at = datetime.utcnow()
                             job.error_message = str(e)

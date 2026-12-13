@@ -52,4 +52,3 @@ def to_jsonable(value: Any) -> Any:
 
     # Fallback: preserve the value as a string rather than failing a DB commit.
     return str(value)
-

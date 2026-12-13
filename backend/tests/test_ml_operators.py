@@ -1,6 +1,7 @@
+from uuid import UUID
+
 import pandas as pd
 import pytest
-from uuid import UUID
 
 from app.compute.operators.base import OperatorContext
 from app.compute.operators.ml import MLTaskInferenceOperator, MLTrainBaselineOperator
@@ -12,7 +13,9 @@ def _ctx(df: pd.DataFrame) -> OperatorContext:
         dataset_version="test-hash",
         df=df,
         profile_report={"row_count": len(df), "column_count": len(df.columns)},
-        schema_info={"columns": [{"name": c, "inferred_type": str(df[c].dtype)} for c in df.columns]},
+        schema_info={
+            "columns": [{"name": c, "inferred_type": str(df[c].dtype)} for c in df.columns]
+        },
         owner_id=UUID("00000000-0000-0000-0000-00000000beef"),
     )
 

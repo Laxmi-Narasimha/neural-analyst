@@ -3,14 +3,13 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional
 from uuid import UUID
 
 import pandas as pd
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.dataset_loader import DatasetLoaderService
-
 
 _ID_NAME_RE = re.compile(r"(?:^|_)(id|uuid|guid|token|hash|key)(?:$|_)", re.IGNORECASE)
 _TARGET_HINT_RE = re.compile(
@@ -153,7 +152,9 @@ def _is_categorical_candidate(series: pd.Series, n_rows: int) -> bool:
     return False
 
 
-def _score_candidate(name: str, series: pd.Series, non_null_rate: float, unique_ratio: float, n_rows: int) -> tuple[str, float, list[str]]:
+def _score_candidate(
+    name: str, series: pd.Series, non_null_rate: float, unique_ratio: float, n_rows: int
+) -> tuple[str, float, list[str]]:
     reasons: list[str] = []
     score = 0.0
     n_unique = int(series.nunique(dropna=True))
@@ -279,7 +280,9 @@ def infer_target_candidates(
         s = df[c]
         non_null_rate = 1.0 - (float(s.isna().mean()) if n_rows > 0 else 1.0)
         unique_ratio = _safe_unique_ratio(s)
-        inferred_task, score, reasons = _score_candidate(name, s, non_null_rate, unique_ratio, n_rows)
+        inferred_task, score, reasons = _score_candidate(
+            name, s, non_null_rate, unique_ratio, n_rows
+        )
         if score <= 0.05:
             continue
         candidates.append(
@@ -307,7 +310,9 @@ def infer_target_candidates(
                 selected = c
                 break
         if selected is None:
-            warnings.append(f"preferred target '{preferred_target}' was not selected as a top candidate")
+            warnings.append(
+                f"preferred target '{preferred_target}' was not selected as a top candidate"
+            )
     if selected is None:
         selected = candidates[0]
 

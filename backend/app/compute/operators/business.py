@@ -37,18 +37,26 @@ class CohortScanOperator:
         if df is None or df.empty:
             raise ValueError("Empty dataset")
 
-        customer_col = params.get("customer_id_column") or _pick_col(df, ["customer", "user", "account", "client", "id"])
-        date_col = params.get("date_column") or _pick_col(df, ["date", "time", "created", "signup", "order"])
+        customer_col = params.get("customer_id_column") or _pick_col(
+            df, ["customer", "user", "account", "client", "id"]
+        )
+        date_col = params.get("date_column") or _pick_col(
+            df, ["date", "time", "created", "signup", "order"]
+        )
         if not customer_col or not date_col:
             raise ValueError("Need customer and date columns for cohort analysis")
 
         period = str(params.get("period") or "M").upper()
         config = CohortConfig(
             cohort_type=CohortType.RETENTION,
-            period=CohortPeriod(period) if period in {"D", "W", "M", "Q", "Y"} else CohortPeriod.MONTHLY,
+            period=CohortPeriod(period)
+            if period in {"D", "W", "M", "Q", "Y"}
+            else CohortPeriod.MONTHLY,
             max_periods=int(params.get("max_periods") or 8),
         )
-        result = CohortAnalysisEngine(config=config, verbose=False).analyze(df, customer_id_col=customer_col, date_col=date_col)
+        result = CohortAnalysisEngine(config=config, verbose=False).analyze(
+            df, customer_id_col=customer_col, date_col=date_col
+        )
 
         matrix = result.cohort_matrix
         if matrix is None or matrix.empty:
@@ -91,14 +99,20 @@ class FunnelScanOperator:
         if df is None or df.empty:
             raise ValueError("Empty dataset")
 
-        user_col = params.get("user_id_column") or _pick_col(df, ["user", "customer", "session", "visitor"])
-        event_col = params.get("event_column") or _pick_col(df, ["event", "step", "stage", "action", "status"])
+        user_col = params.get("user_id_column") or _pick_col(
+            df, ["user", "customer", "session", "visitor"]
+        )
+        event_col = params.get("event_column") or _pick_col(
+            df, ["event", "step", "stage", "action", "status"]
+        )
         steps = params.get("steps")
         if isinstance(steps, str):
             steps = [s.strip() for s in steps.split(",") if s.strip()]
 
         config = FunnelConfig(user_id_col=user_col, event_col=event_col, steps=steps)
-        result = FunnelAnalysisEngine(config=config, verbose=False).analyze(df, user_id_col=user_col, event_col=event_col, steps=steps)
+        result = FunnelAnalysisEngine(config=config, verbose=False).analyze(
+            df, user_id_col=user_col, event_col=event_col, steps=steps
+        )
 
         rows = []
         for step in result.steps:
@@ -149,7 +163,9 @@ class RFMScanOperator:
 
         customer_col = params.get("customer_id_column")
         date_col = params.get("date_column")
-        amount_col = params.get("amount_column") or _pick_col(df, ["amount", "revenue", "sales", "price", "total"], numeric=True)
+        amount_col = params.get("amount_column") or _pick_col(
+            df, ["amount", "revenue", "sales", "price", "total"], numeric=True
+        )
 
         result = RFMAnalysisEngine(config=RFMConfig(), verbose=False).analyze(
             df,
@@ -166,11 +182,17 @@ class RFMScanOperator:
             seg_rows.append({"segment": str(name), **stats})
         seg_table = pd.DataFrame(seg_rows) if seg_rows else pd.DataFrame([{"note": "no segments"}])
 
-        rfm_sample = result.customer_rfm.head(50) if isinstance(result.customer_rfm, pd.DataFrame) else pd.DataFrame()
+        rfm_sample = (
+            result.customer_rfm.head(50)
+            if isinstance(result.customer_rfm, pd.DataFrame)
+            else pd.DataFrame()
+        )
 
         charts = {}
         if seg_rows:
-            counts = pd.DataFrame([{"Segment": r["segment"], "customers": r.get("count", 0)} for r in seg_rows])
+            counts = pd.DataFrame(
+                [{"Segment": r["segment"], "customers": r.get("count", 0)} for r in seg_rows]
+            )
             charts["rfm_segments"] = build_chart(
                 counts,
                 chart_type=ChartType.BAR,
@@ -223,7 +245,13 @@ class ClusteringScanOperator:
         summary_rows = []
         for cl in sorted(out["cluster"].unique()):
             sub = out[out["cluster"] == cl]
-            summary_rows.append({"cluster": int(cl), "size": int(len(sub)), **{c: round(float(sub[c].mean()), 4) for c in numeric[:4]}})
+            summary_rows.append(
+                {
+                    "cluster": int(cl),
+                    "size": int(len(sub)),
+                    **{c: round(float(sub[c].mean()), 4) for c in numeric[:4]},
+                }
+            )
         table = pd.DataFrame(summary_rows)
 
         charts = {}

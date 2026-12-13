@@ -70,7 +70,9 @@ async def test_invited_hosted_user_gets_metered_beta_plan(monkeypatch):
 
     monkeypatch.setattr(SubscriptionService, "set_plan", fake_set_plan)
     result = await auth.register(
-        auth.RegisterRequest(email="invited@example.com", password="strong-password", invite_code="beta-secret"),
+        auth.RegisterRequest(
+            email="invited@example.com", password="strong-password", invite_code="beta-secret"
+        ),
         db=None,
         auth_service=_AuthService(),
     )

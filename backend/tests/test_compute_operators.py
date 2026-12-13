@@ -1,25 +1,25 @@
-import pandas as pd
-import numpy as np
-
 from uuid import uuid4
+
+import numpy as np
+import pandas as pd
 
 from app.compute.operators.base import OperatorContext
 from app.compute.operators.eda import (
-    DatasetOverviewOperator,
-    SchemaSnapshotOperator,
-    PreviewRowsOperator,
-    UniquenessOperator,
-    TextSummaryOperator,
-    SegmentSummaryOperator,
-    ResampleAggregateOperator,
-    TimeAnomalyScanOperator,
     AssociationScanOperator,
-    RelationshipExplainOperator,
     CategoricalTopKOperator,
-    PrivacyRiskScanOperator,
+    DatasetOverviewOperator,
     MissingnessPatternsOperator,
     OutlierExplainOperator,
+    PreviewRowsOperator,
+    PrivacyRiskScanOperator,
+    RelationshipExplainOperator,
+    ResampleAggregateOperator,
+    SchemaSnapshotOperator,
     SegmentDeepDiveOperator,
+    SegmentSummaryOperator,
+    TextSummaryOperator,
+    TimeAnomalyScanOperator,
+    UniquenessOperator,
 )
 
 
@@ -95,7 +95,14 @@ def test_text_summary_length_stats_no_values_emitted():
     result = op.run(_ctx(df), {"max_columns": 10})
 
     out = result.tables["text_summary"]
-    assert list(out.columns) == ["column", "non_null_count", "avg_length", "min_length", "max_length", "empty_pct"]
+    assert list(out.columns) == [
+        "column",
+        "non_null_count",
+        "avg_length",
+        "min_length",
+        "max_length",
+        "empty_pct",
+    ]
     assert out.shape[0] == 1
     row = out.iloc[0].to_dict()
     assert row["column"] == "text"
@@ -137,7 +144,10 @@ def test_resample_aggregate_coarsens_to_max_points_and_formats_period():
     )
     schema_info = {"columns": [{"name": "ts", "inferred_type": "datetime"}]}
     op = ResampleAggregateOperator()
-    result = op.run(_ctx(df, schema_info=schema_info), {"freq": "D", "max_points": 50, "time_column": "ts", "value_column": "y"})
+    result = op.run(
+        _ctx(df, schema_info=schema_info),
+        {"freq": "D", "max_points": 50, "time_column": "ts", "value_column": "y"},
+    )
 
     out = result.tables["resample"]
     assert out.shape[0] <= 50
@@ -169,7 +179,11 @@ def test_association_scan_finds_cat_num_and_cat_cat():
     out = result.tables["associations"]
     assert out.shape[0] >= 2
 
-    cat_num = out[(out["association_type"] == "categorical_numeric_eta2") & (out["column_a"] == "cat") & (out["column_b"] == "num")]
+    cat_num = out[
+        (out["association_type"] == "categorical_numeric_eta2")
+        & (out["column_a"] == "cat")
+        & (out["column_b"] == "num")
+    ]
     assert not cat_num.empty
     assert float(cat_num.iloc[0]["score"]) > 0.8
 
@@ -182,8 +196,18 @@ def test_privacy_risk_scan_surfaces_pii_flags_from_schema_info():
     df = pd.DataFrame({"email": ["a@x.com", "b@y.com"], "id": [1, 2]})
     schema_info = {
         "columns": [
-            {"name": "email", "inferred_type": "text", "is_potential_pii": True, "is_unique_identifier": False},
-            {"name": "id", "inferred_type": "int", "is_potential_pii": False, "is_unique_identifier": True},
+            {
+                "name": "email",
+                "inferred_type": "text",
+                "is_potential_pii": True,
+                "is_unique_identifier": False,
+            },
+            {
+                "name": "id",
+                "inferred_type": "int",
+                "is_potential_pii": False,
+                "is_unique_identifier": True,
+            },
         ]
     }
     op = PrivacyRiskScanOperator()
@@ -243,7 +267,12 @@ def test_segment_deep_dive_auto_group_and_outputs_diffs():
 
 def test_preview_rows_masks_pii_values_from_schema_info():
     df = pd.DataFrame({"email": ["a@x.com", None], "x": [1, 2]})
-    schema_info = {"columns": [{"name": "email", "is_potential_pii": True}, {"name": "x", "is_potential_pii": False}]}
+    schema_info = {
+        "columns": [
+            {"name": "email", "is_potential_pii": True},
+            {"name": "x", "is_potential_pii": False},
+        ]
+    }
     op = PreviewRowsOperator()
     result = op.run(_ctx(df, schema_info=schema_info), {"limit": 10})
     out = result.tables["preview"]
@@ -271,7 +300,12 @@ def test_schema_snapshot_strips_pii_sample_values():
 
 def test_categorical_topk_excludes_pii_columns():
     df = pd.DataFrame({"email": ["a@x.com", "b@y.com", "b@y.com"], "seg": ["A", "A", "B"]})
-    schema_info = {"columns": [{"name": "email", "is_potential_pii": True}, {"name": "seg", "is_potential_pii": False}]}
+    schema_info = {
+        "columns": [
+            {"name": "email", "is_potential_pii": True},
+            {"name": "seg", "is_potential_pii": False},
+        ]
+    }
     op = CategoricalTopKOperator()
     result = op.run(_ctx(df, schema_info=schema_info), {"k": 5, "max_columns": 10})
     out = result.tables["categorical_topk"]
@@ -313,7 +347,10 @@ def test_time_anomaly_scan_flags_spike_as_event():
     df = pd.DataFrame({"ts": ts, "y": y})
     schema_info = {"columns": [{"name": "ts", "inferred_type": "datetime"}]}
     op = TimeAnomalyScanOperator()
-    result = op.run(_ctx(df, schema_info=schema_info), {"time_column": "ts", "value_column": "y", "freq": "D", "max_points": 200})
+    result = op.run(
+        _ctx(df, schema_info=schema_info),
+        {"time_column": "ts", "value_column": "y", "freq": "D", "max_points": 200},
+    )
     series = result.tables["time_series"]
     events = result.tables["time_events"]
     assert not series.empty

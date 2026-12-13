@@ -60,18 +60,20 @@ def retail_orders(n: int = 6000, seed: int = 7) -> pd.DataFrame:
     returned = np.where(rng.random(n) < np.array([RETURN_RATE[c] for c in cats]), "Yes", "No")
     channel = rng.choice(["Online", "Store"], size=n, p=[0.58, 0.42])
     segment = rng.choice(["Consumer", "Small Business", "Enterprise"], size=n, p=[0.55, 0.30, 0.15])
-    return pd.DataFrame({
-        "Order ID": [f"ORD-{100000 + i}" for i in range(n)],
-        "Order Date": ts.strftime("%Y-%m-%d"),
-        "Region": regions,
-        "Category": cats,
-        "Channel": channel,
-        "Customer Segment": segment,
-        "Units": units,
-        "Sales": sales,
-        "Cost": cost,
-        "Returned": returned,
-    })
+    return pd.DataFrame(
+        {
+            "Order ID": [f"ORD-{100000 + i}" for i in range(n)],
+            "Order Date": ts.strftime("%Y-%m-%d"),
+            "Region": regions,
+            "Category": cats,
+            "Channel": channel,
+            "Customer Segment": segment,
+            "Units": units,
+            "Sales": sales,
+            "Cost": cost,
+            "Returned": returned,
+        }
+    )
 
 
 def _customers(n: int, seed: int, start: str, end: str, price_rise: float = 0.0) -> pd.DataFrame:
@@ -85,30 +87,46 @@ def _customers(n: int, seed: int, start: str, end: str, price_rise: float = 0.0)
     late = rng.poisson(0.35, n)
     last_login = np.clip(np.round(rng.exponential(9, n)), 0, 120).astype(int)
     region = rng.choice(REGIONS, size=n)
-    signup = pd.to_datetime(rng.choice(pd.date_range(start, end, freq="D"), size=n)).strftime("%Y-%m-%d")
-    logit = (-2.3 + 1.25 * (contract == "Monthly") - 0.6 * (contract == "Two-year") - 0.045 * tenure
-             + 0.42 * tickets + 0.55 * late + 0.035 * last_login + 0.008 * (monthly - 55))
+    signup = pd.to_datetime(rng.choice(pd.date_range(start, end, freq="D"), size=n)).strftime(
+        "%Y-%m-%d"
+    )
+    logit = (
+        -2.3
+        + 1.25 * (contract == "Monthly")
+        - 0.6 * (contract == "Two-year")
+        - 0.045 * tenure
+        + 0.42 * tickets
+        + 0.55 * late
+        + 0.035 * last_login
+        + 0.008 * (monthly - 55)
+    )
     churned = np.where(rng.random(n) < 1 / (1 + np.exp(-logit)), "Yes", "No")
-    return pd.DataFrame({
-        "customer_id": [f"C{seed:02d}{i:05d}" for i in range(n)],
-        "signup_date": signup,
-        "region": region,
-        "plan": plan,
-        "contract": contract,
-        "tenure_months": tenure,
-        "monthly_charges": monthly,
-        "support_tickets_90d": tickets,
-        "late_payments_12m": late,
-        "days_since_last_login": last_login,
-        "churned": churned,
-    })
+    return pd.DataFrame(
+        {
+            "customer_id": [f"C{seed:02d}{i:05d}" for i in range(n)],
+            "signup_date": signup,
+            "region": region,
+            "plan": plan,
+            "contract": contract,
+            "tenure_months": tenure,
+            "monthly_charges": monthly,
+            "support_tickets_90d": tickets,
+            "late_payments_12m": late,
+            "days_since_last_login": last_login,
+            "churned": churned,
+        }
+    )
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     retail_orders().to_csv(OUT / "retail_orders.csv", index=False)
-    _customers(4000, seed=11, start="2022-01-01", end="2025-06-30").to_csv(OUT / "customer_churn.csv", index=False)
-    new = _customers(1000, seed=23, start="2025-07-01", end="2025-12-31", price_rise=0.18).drop(columns=["churned"])
+    _customers(4000, seed=11, start="2022-01-01", end="2025-06-30").to_csv(
+        OUT / "customer_churn.csv", index=False
+    )
+    new = _customers(1000, seed=23, start="2025-07-01", end="2025-12-31", price_rise=0.18).drop(
+        columns=["churned"]
+    )
     new.to_csv(OUT / "churn_new_customers.csv", index=False)
     for f in sorted(OUT.glob("*.csv")):
         print(f"{f.name}: {sum(1 for _ in f.open()) - 1:,} rows")

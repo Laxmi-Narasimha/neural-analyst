@@ -29,4 +29,3 @@ def sha256_hexdigest(text: str) -> str:
 
 def hash_json(obj: Any) -> str:
     return sha256_hexdigest(canonical_dumps(obj))
-

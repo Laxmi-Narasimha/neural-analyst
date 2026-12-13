@@ -37,10 +37,6 @@ THRESHOLD_TUNING_SHARE = 0.40
 MULTICLASS_IMBALANCE_SHARE = 0.10
 
 
-# ---------------------------------------------------------------------------
-# Imbalance and the selection metric
-# ---------------------------------------------------------------------------
-
 def class_balance(y: np.ndarray, n_classes: int) -> dict[str, Any]:
     counts = np.bincount(np.asarray(y, dtype=int), minlength=n_classes)
     total = int(counts.sum()) or 1
@@ -79,11 +75,9 @@ def selection_metric(n_classes: int, imbalanced: bool) -> tuple[str, str]:
     return "f1_weighted", "Models are compared on weighted F1."
 
 
-# ---------------------------------------------------------------------------
-# Out-of-fold probabilities
-# ---------------------------------------------------------------------------
-
-def out_of_fold_proba(pipe: Any, X: pd.DataFrame, y: np.ndarray, cv: Any) -> tuple[np.ndarray, np.ndarray]:
+def out_of_fold_proba(
+    pipe: Any, X: pd.DataFrame, y: np.ndarray, cv: Any
+) -> tuple[np.ndarray, np.ndarray]:
     """Probabilities for each training row from a model that did not see it.
 
     Returns (proba, mask): rows never in a validation fold (the first block of a forward-chaining
@@ -107,10 +101,6 @@ def out_of_fold_proba(pipe: Any, X: pd.DataFrame, y: np.ndarray, cv: Any) -> tup
         raise ValueError("no cross-validation fold could produce probabilities")
     return proba, mask
 
-
-# ---------------------------------------------------------------------------
-# Calibration
-# ---------------------------------------------------------------------------
 
 @dataclass
 class Calibrator:
@@ -136,14 +126,20 @@ def _fit_calibrator(p: np.ndarray, y: np.ndarray, method: str) -> Calibrator:
     return Calibrator(method, model)
 
 
-def choose_calibration(p_oof: np.ndarray, y: np.ndarray, random_state: int = 0) -> tuple[Optional[Calibrator], dict[str, Any]]:
+def choose_calibration(
+    p_oof: np.ndarray, y: np.ndarray, random_state: int = 0
+) -> tuple[Optional[Calibrator], dict[str, Any]]:
     """Fit a calibration map on out-of-fold probabilities; keep it only if it helps out of sample."""
     y = np.asarray(y, dtype=int)
     method = "isotonic" if len(y) >= 1000 else "sigmoid"
     raw_brier = float(brier_score_loss(y, p_oof))
     if len(y) < 50 or len(np.unique(y)) < 2:
-        return None, {"applied": False, "method": None, "reason": "too few rows to learn a calibration map",
-                      "oof_brier_raw": raw_brier}
+        return None, {
+            "applied": False,
+            "method": None,
+            "reason": "too few rows to learn a calibration map",
+            "oof_brier_raw": raw_brier,
+        }
     cal_oof = np.full(len(y), np.nan)
     for tr, va in KFold(n_splits=5, shuffle=True, random_state=random_state).split(p_oof):
         if len(np.unique(y[tr])) < 2:
@@ -160,7 +156,8 @@ def choose_calibration(p_oof: np.ndarray, y: np.ndarray, random_state: int = 0) 
         "oof_brier_calibrated": cal_brier,
         "reason": (
             f"{method} calibration lowered the out-of-fold Brier score from {raw_on_same:.4f} to {cal_brier:.4f}"
-            if helps else "the model's probabilities were already as well calibrated as a learned map could make them"
+            if helps
+            else "the model's probabilities were already as well calibrated as a learned map could make them"
         ),
     }
     return (_fit_calibrator(p_oof, y, method) if helps else None), info
@@ -182,13 +179,15 @@ def reliability(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str, Any]:
             continue
         mp, obs = float(p[chunk].mean()), float(y[chunk].mean())
         ece += len(chunk) / n * abs(mp - obs)
-        rows.append({"n": int(len(chunk)), "mean_predicted": round(mp, 4), "observed_rate": round(obs, 4)})
-    return {"bins": rows, "brier": round(float(np.mean((p - y) ** 2)), 5), "ece": round(float(ece), 4)}
+        rows.append(
+            {"n": int(len(chunk)), "mean_predicted": round(mp, 4), "observed_rate": round(obs, 4)}
+        )
+    return {
+        "bins": rows,
+        "brier": round(float(np.mean((p - y) ** 2)), 5),
+        "ece": round(float(ece), 4),
+    }
 
-
-# ---------------------------------------------------------------------------
-# Decision threshold
-# ---------------------------------------------------------------------------
 
 def _scores_at(y: np.ndarray, p: np.ndarray, t: float) -> dict[str, float]:
     pred = (p >= t).astype(int)
@@ -211,7 +210,9 @@ def choose_threshold(y: np.ndarray, p: np.ndarray) -> dict[str, Any]:
         f = f1_score(y, (p >= t).astype(int), zero_division=0)
         if f > best_f1 + 1e-12:
             best_t, best_f1 = float(t), float(f)
-    table = [_scores_at(y, p, t) for t in sorted({0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, best_t})]
+    table = [
+        _scores_at(y, p, t) for t in sorted({0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, best_t})
+    ]
     return {
         "threshold": round(best_t, 4),
         "objective": "F1 of the positive (rarer) class on out-of-fold training rows",
@@ -224,10 +225,6 @@ def choose_threshold(y: np.ndarray, p: np.ndarray) -> dict[str, Any]:
 def scores_at_threshold(y: np.ndarray, p: np.ndarray, threshold: float) -> dict[str, float]:
     return _scores_at(np.asarray(y, dtype=int), np.asarray(p, dtype=float), threshold)
 
-
-# ---------------------------------------------------------------------------
-# Error by segment
-# ---------------------------------------------------------------------------
 
 def _wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     if n == 0:
@@ -252,7 +249,11 @@ def _segments(X: pd.DataFrame, max_levels: int = 20) -> list[tuple[str, str, np.
                 groups = values.astype("object").where(values.notna(), "(missing)")
             else:
                 try:
-                    groups = pd.qcut(values, 4, duplicates="drop").astype(str).where(values.notna(), "(missing)")
+                    groups = (
+                        pd.qcut(values, 4, duplicates="drop")
+                        .astype(str)
+                        .where(values.notna(), "(missing)")
+                    )
                 except ValueError:
                     continue
         else:
@@ -302,15 +303,25 @@ def error_by_segment(
             seg = err[mask]
             rest = err[~mask]
             value = float(seg.mean())
-            se = math.sqrt(seg.var(ddof=1) / m + rest.var(ddof=1) / len(rest)) if len(rest) > 1 and m > 1 else float("inf")
+            se = (
+                math.sqrt(seg.var(ddof=1) / m + rest.var(ddof=1) / len(rest))
+                if len(rest) > 1 and m > 1
+                else float("inf")
+            )
             significant = se > 0 and (value - float(rest.mean())) / se > 1.96
         if value <= overall:
             continue
-        rows.append({
-            "column": col, "segment": level, "rows": m, metric: round(value, 4),
-            "overall": round(overall, 4), "ratio_to_overall": round(value / overall, 3) if overall else None,
-            "significant": bool(significant),
-        })
+        rows.append(
+            {
+                "column": col,
+                "segment": level,
+                "rows": m,
+                metric: round(value, 4),
+                "overall": round(overall, 4),
+                "ratio_to_overall": round(value / overall, 3) if overall else None,
+                "significant": bool(significant),
+            }
+        )
     rows.sort(key=lambda r: (not r["significant"], -(r["ratio_to_overall"] or 0), -r["rows"]))
     return {
         "metric": metric,

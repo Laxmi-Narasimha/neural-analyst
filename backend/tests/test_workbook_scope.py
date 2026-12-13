@@ -6,11 +6,10 @@ import pytest
 import xlwt
 
 from app.models import Conversation, Dataset
-from app.services.database import db_manager
 from app.services import dataset_batches
+from app.services.database import db_manager
 from app.services.dataset_processing import DatasetProcessingService
-from tests.test_chat_fiscal_disk import table
-from tests.test_talk_to_data_user_flow import talk_client
+from tests.helpers import table
 
 
 def write_book(path, sheets):
@@ -35,7 +34,12 @@ def write_book(path, sheets):
 
 async def open_chat(client, headers, path):
     with path.open("rb") as file:
-        upload = await client.post("/api/v1/datasets/upload", headers=headers, files={"file": (path.name, file)}, data={"name": "Stores"})
+        upload = await client.post(
+            "/api/v1/datasets/upload",
+            headers=headers,
+            files={"file": (path.name, file)},
+            data={"name": "Stores"},
+        )
     assert upload.status_code == 201, upload.text
     ids = upload.json()["data"]
     dataset = ids["dataset_id"]
@@ -43,10 +47,19 @@ async def open_chat(client, headers, path):
     detail = (await client.get("/api/v1/datasets/" + dataset, headers=headers)).json()["data"]
     assert detail["status"] == "ready", detail.get("error_message")
     cid = None
+
     async def ask(message, sheets=None):
         nonlocal cid
-        response = await client.post("/api/v1/chat", headers=headers, json={"dataset_id": dataset,
-            "conversation_id": cid, "message": message, "context": {} if sheets is None else {"worksheets": sheets}})
+        response = await client.post(
+            "/api/v1/chat",
+            headers=headers,
+            json={
+                "dataset_id": dataset,
+                "conversation_id": cid,
+                "message": message,
+                "context": {} if sheets is None else {"worksheets": sheets},
+            },
+        )
         assert response.status_code == 200, response.text
         result = response.json()["data"]
         cid = result["conversation_id"]
@@ -64,17 +77,32 @@ async def test_selected_sheets_filters_and_evidence(talk_client, tmp_path, monke
     monkeypatch.setattr(dataset_batches, "BATCH_ROWS", 4)
     may, june = datetime(2024, 5, 8), datetime(2024, 6, 1)
     a, b = "Store A", "東京 and Central"
-    write_book(path, {
-        a: [["Amount", "Region", "Posted", "Channel"], [11, "West", may, "Web"],
-            [42, "North", june, "Desk"], [5, "East", may, "Web"]],
-        b: [["Channel", "Region", "Posted", "Extra", "Amount"],
-            *[["Desk", "East", may, 1, 19] for _ in range(8)],
-            ["Desk", "West", may, 2, 7], ["Web", "West", june, 3, 55]],
-        "Inventory": [["SKU", "Units"], ["Blue", 24]],
-        "Blank": [],
-    })
+    write_book(
+        path,
+        {
+            a: [
+                ["Amount", "Region", "Posted", "Channel"],
+                [11, "West", may, "Web"],
+                [42, "North", june, "Desk"],
+                [5, "East", may, "Web"],
+            ],
+            b: [
+                ["Channel", "Region", "Posted", "Extra", "Amount"],
+                *[["Desk", "East", may, 1, 19] for _ in range(8)],
+                ["Desk", "West", may, 2, 7],
+                ["Web", "West", june, 3, 55],
+            ],
+            "Inventory": [["SKU", "Units"], ["Blue", 24]],
+            "Blank": [],
+        },
+    )
     detail, ask = await open_chat(client, headers, path)
-    assert [(s["name"], s["rows"]) for s in detail["schema_info"]["worksheet_catalog"]] == [(a, 3), (b, 10), ("Inventory", 1), ("Blank", 0)]
+    assert [(s["name"], s["rows"]) for s in detail["schema_info"]["worksheet_catalog"]] == [
+        (a, 3),
+        (b, 10),
+        ("Inventory", 1),
+        ("Blank", 0),
+    ]
     default = await ask("sum Amount")
     assert table(default) == [{"value": 58}]
     # Emulate a saved conversation from the first-worksheet-only release.
@@ -92,7 +120,9 @@ async def test_selected_sheets_filters_and_evidence(talk_client, tmp_path, monke
     assert table(first) == [{"value": 23}]
     scope = first["metadata"]["analysis_scope"]
     assert scope["worksheets"] == [a, b] and scope["matched_rows"] == 3
-    evidence = next(item for item in first["agent_actions"][0]["artifacts"] if item["artifact_type"] == "table")
+    evidence = next(
+        item for item in first["agent_actions"][0]["artifacts"] if item["artifact_type"] == "table"
+    )
     assert evidence["operator_params"]["_na_meta"]["worksheets"] == [a, b]
     assert evidence["operator_params"]["_na_meta"]["row_scope"] == scope["filters"]
     # Extra exists only on the second tab. Its sole matching value is 2.
@@ -104,7 +134,9 @@ async def test_selected_sheets_filters_and_evidence(talk_client, tmp_path, monke
     assert response["metadata"]["analysis_scope"]["filters"] == scope["filters"]
     narrowed = await ask('sum Amount on sheet "' + b + '"')
     assert table(narrowed) == [{"value": 7}]
-    restored = await client.get("/api/v1/chat/conversations/" + narrowed["conversation_id"], headers=headers)
+    restored = await client.get(
+        "/api/v1/chat/conversations/" + narrowed["conversation_id"], headers=headers
+    )
     assert restored.json()["data"]["worksheets"] == [b]
     for selection in ([], ["Unknown"], ["Inventory"]):
         rejected = await ask("sum Amount", selection)
@@ -125,14 +157,26 @@ async def test_lab_workbook_clarification_and_large_later_sheet(talk_client, tmp
     columns = ["Reading", "Taken", "Reported", "Worksheet"]
     tail = dataset_batches.BATCH_ROWS + 17
     a, b = "Lab, East", "Lab West"
-    write_book(path, {"Cover": [], a: [columns, [12, day, later, "Sensor A"]],
-        b: [columns, *[[1, later, later, "Sensor B"] for _ in range(tail)], [25, day, later, "Sensor B"]],
-        "Text": [["Reading"], ["unavailable"]]})
+    write_book(
+        path,
+        {
+            "Cover": [],
+            a: [columns, [12, day, later, "Sensor A"]],
+            b: [
+                columns,
+                *[[1, later, later, "Sensor B"] for _ in range(tail)],
+                [25, day, later, "Sensor B"],
+            ],
+            "Text": [["Reading"], ["unavailable"]],
+        },
+    )
     detail, ask = await open_chat(client, headers, path)
     # Previously processed workbooks may have only the original first-sheet metadata.
     async with db_manager.session() as session:
         dataset = await session.get(Dataset, UUID(detail["id"]))
-        dataset.schema_info = {k: v for k, v in dataset.schema_info.items() if k != "worksheet_catalog"}
+        dataset.schema_info = {
+            k: v for k, v in dataset.schema_info.items() if k != "worksheet_catalog"
+        }
         await session.commit()
     detail = (await client.get("/api/v1/datasets/" + detail["id"], headers=headers)).json()["data"]
     assert detail["schema_info"]["worksheet_catalog"][2]["rows"] == tail + 1
@@ -144,7 +188,10 @@ async def test_lab_workbook_clarification_and_large_later_sheet(talk_client, tmp
     result = await ask("Taken")
     assert table(result) == [{"value": 37}]
     assert result["metadata"]["analysis_scope"]["worksheet_column"] == "Source Worksheet"
-    assert table(await ask("sum Reading by Source Worksheet")) == [{"group": b, "value": 25}, {"group": a, "value": 12}]
+    assert table(await ask("sum Reading by Source Worksheet")) == [
+        {"group": b, "value": 25},
+        {"group": a, "value": 12},
+    ]
     single = await ask('switch to sheet "Lab West"')
     assert table(single) == [{"group": b, "value": 25}]
     incompatible = await ask("sum Reading", [b, "Text"])

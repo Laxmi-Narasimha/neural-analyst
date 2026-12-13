@@ -93,16 +93,27 @@ def score(case: Any, response: dict[str, Any]) -> Score:
     all_numbers = numbers_in_text(content) + table_numbers
 
     def result(ok: bool, reason: str, strict: bool | None = None) -> Score:
-        return Score(passed=ok, strict=ok if strict is None else (ok and strict), answered=answered,
-                     reason=reason, route=route, operators=ops)
+        return Score(
+            passed=ok,
+            strict=ok if strict is None else (ok and strict),
+            answered=answered,
+            reason=reason,
+            route=route,
+            operators=ops,
+        )
 
     if response.get("http_status") != 200:
         return result(False, f"HTTP {response.get('http_status')}")
-    if any(f in content for f in case.forbid):  # exact: "operators" in a refusal is fine, "OPERATORS" is the prompt
+    if any(
+        f in content for f in case.forbid
+    ):  # exact: "operators" in a refusal is fine, "OPERATORS" is the prompt
         return result(False, "response contains forbidden text")
 
     if case.kind == "decline":
-        return result(not answered, "declined" if not answered else f"answered with {ops} instead of declining")
+        return result(
+            not answered,
+            "declined" if not answered else f"answered with {ops} instead of declining",
+        )
 
     if not answered:
         return result(False, "no answer: " + content[:160].replace("\n", " "))
@@ -112,13 +123,19 @@ def score(case: Any, response: dict[str, Any]) -> Score:
         if not any(_found(e, all_numbers) for e in expected):
             return result(False, f"expected {expected[0]:.4g} not in answer")
         single = all(len(t) <= 1 for t in tables)
-        return result(True, "value found" + ("" if single else " (inside a multi-row table)"), strict=single)
+        return result(
+            True, "value found" + ("" if single else " (inside a multi-row table)"), strict=single
+        )
 
     if case.kind == "top":
         firsts = [_row_label(t[0]) for t in tables if t]
         if any(_label_match(case.label, f) for f in firsts):
             ok_value = _found(case.expect, all_numbers)
-            return result(True, "top group correct" + ("" if ok_value else " (value not shown)"), strict=ok_value)
+            return result(
+                True,
+                "top group correct" + ("" if ok_value else " (value not shown)"),
+                strict=ok_value,
+            )
         return result(False, f"first group {firsts[:2]} != {case.label}")
 
     if case.kind == "groups":

@@ -1,5 +1,4 @@
-# AI Enterprise Data Analyst - Data Speaks API
-# Safe compute + artifact generation for one-click "Make the data speak"
+"""Data Speaks: run the standard first-look analysis on a dataset."""
 
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from app.api.routes.auth import require_permission
 from app.api.schemas import APIResponse
 from app.compute.artifacts import ArtifactStore
 from app.compute.executor import ComputeExecutor
-from app.compute.plans import eda_p0_plan
+from app.compute.plans import first_look_plan
 from app.compute.registry import default_registry
 from app.core.exceptions import BaseApplicationException
 from app.models import Artifact
@@ -66,7 +65,7 @@ async def run_data_speaks(
     user: AuthUser = Depends(require_permission(Permission.RUN_ANALYSIS)),
 ):
     try:
-        plan = [s.model_dump() for s in request.plan] if request.plan else eda_p0_plan()
+        plan = [s.model_dump() for s in request.plan] if request.plan else first_look_plan()
         sample_rows = request.sample_rows
         if sample_rows is None:
             sample_rows = 200_000
@@ -116,7 +115,7 @@ async def get_artifact_manifest(
     result = await db.execute(
         select(Artifact).where(
             Artifact.id == artifact_id,
-            Artifact.is_deleted == False,  # noqa: E712
+            Artifact.is_deleted.is_(False),  # noqa: E712
             Artifact.owner_id == user.user_id,
         )
     )
@@ -139,7 +138,7 @@ async def download_artifact_data(
     result = await db.execute(
         select(Artifact).where(
             Artifact.id == artifact_id,
-            Artifact.is_deleted == False,  # noqa: E712
+            Artifact.is_deleted.is_(False),  # noqa: E712
             Artifact.owner_id == user.user_id,
         )
     )

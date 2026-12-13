@@ -19,7 +19,8 @@ from app.compute.operators.ml import MLScoreOperator
 from app.ml.scoring import score_frame
 from app.ml.training_run import run_training
 from app.services.ml_model_choice import choose_model
-from tests.test_ml_evaluation_depth import _fraud, _upload, two_users  # noqa: F401  (fixture)
+from tests.helpers import upload_frame
+from tests.test_ml_evaluation_depth import _fraud
 
 OWNER = UUID("00000000-0000-0000-0000-0000000000a1")
 
@@ -31,18 +32,22 @@ def _registry(tmp_path, monkeypatch):
 
 
 def _train(df, *, name, target="label", tags=None, owner=OWNER):
-    return run_training(df, target_column=target, registered_name=name, owner_id=owner, max_models=1, tags=tags)
+    return run_training(
+        df, target_column=target, registered_name=name, owner_id=owner, max_models=1, tags=tags
+    )
 
 
 def _prices(n=400, seed=3):
     rng = np.random.default_rng(seed)
     size = rng.uniform(40, 200, n)
-    return pd.DataFrame({"size": size, "rooms": rng.integers(1, 6, n), "price": 1000 * size + rng.normal(0, 5000, n)})
+    return pd.DataFrame(
+        {
+            "size": size,
+            "rooms": rng.integers(1, 6, n),
+            "price": 1000 * size + rng.normal(0, 5000, n),
+        }
+    )
 
-
-# ---------------------------------------------------------------------------
-# The shared scoring core
-# ---------------------------------------------------------------------------
 
 def test_a_file_missing_most_model_inputs_is_refused_not_guessed():
     run = _train(_fraud(800), name="fraud")
@@ -57,10 +62,6 @@ def test_a_file_missing_most_model_inputs_is_refused_not_guessed():
     assert any("Missing input columns" in w for w in scored.warnings)
     assert run.registered_name == "fraud"
 
-
-# ---------------------------------------------------------------------------
-# Which model: bound by code against the owner's registry and the file's columns
-# ---------------------------------------------------------------------------
 
 def test_model_choice_is_never_a_guess():
     cols = list(_fraud(10).columns)
@@ -80,7 +81,9 @@ def test_model_choice_is_never_a_guess():
 
     # Two fitting models: the target word decides, otherwise the user is asked.
     _train(_fraud(800, seed=2).rename(columns={"label": "flag"}), name="flagger", target="flag")
-    by_word = choose_model(OWNER, columns=cols + ["flag"], message="score these rows with my flag model")
+    by_word = choose_model(
+        OWNER, columns=cols + ["flag"], message="score these rows with my flag model"
+    )
     assert by_word.choice and by_word.choice.name == "flagger"
     ask = choose_model(OWNER, columns=cols + ["flag"], message="score this file with my model")
     assert ask.choice is None and {m.name for m in ask.options} == {"fraud_v1", "flagger"}
@@ -90,13 +93,15 @@ def test_model_choice_is_never_a_guess():
     assert choose_model(uuid4(), columns=cols).choice is None
 
 
-# ---------------------------------------------------------------------------
-# The operator
-# ---------------------------------------------------------------------------
-
 def _ctx(df, *, dataset_id=None, version="v-new"):
-    return OperatorContext(dataset_id=dataset_id or uuid4(), dataset_version=version, df=df,
-                           profile_report={}, schema_info={}, owner_id=OWNER)
+    return OperatorContext(
+        dataset_id=dataset_id or uuid4(),
+        dataset_version=version,
+        df=df,
+        profile_report={},
+        schema_info={},
+        owner_id=OWNER,
+    )
 
 
 def test_the_operator_scores_every_row_and_flags_drift():
@@ -104,7 +109,9 @@ def test_the_operator_scores_every_row_and_flags_drift():
     new = _fraud(700, seed=9, shift=1.5)
     res = MLScoreOperator().run(_ctx(new), {"model_name": "fraud"})
     assert len(res.tables["predictions"]) == 700
-    assert {"predicted_label", "probability_fraud", "probability_ok"} <= set(res.tables["predictions"].columns)
+    assert {"predicted_label", "probability_fraud", "probability_ok"} <= set(
+        res.tables["predictions"].columns
+    )
     assert res.summary["drift"]["verdict"] == "major"
     assert res.tables["drift"].iloc[0]["column"] == "x1"
     assert "drift" in res.charts
@@ -118,29 +125,45 @@ def test_scoring_the_training_data_warns_that_accuracy_is_optimistic():
     df = _fraud(1000)
     _train(df, name="fraud", tags={"dataset_id": str(ds), "dataset_version": "v1"})
     res = MLScoreOperator().run(_ctx(df, dataset_id=ds, version="v1"), {"model_name": "fraud"})
-    assert any("same version of the dataset" in w and "optimistic" in w for w in res.summary["warnings"])
+    assert any(
+        "same version of the dataset" in w and "optimistic" in w for w in res.summary["warnings"]
+    )
 
 
 def test_another_owners_model_cannot_be_named():
     _train(_fraud(800), name="fraud")
-    ctx = OperatorContext(dataset_id=uuid4(), dataset_version="x", df=_fraud(50), profile_report={},
-                          schema_info={}, owner_id=uuid4())
+    ctx = OperatorContext(
+        dataset_id=uuid4(),
+        dataset_version="x",
+        df=_fraud(50),
+        profile_report={},
+        schema_info={},
+        owner_id=uuid4(),
+    )
     with pytest.raises(ValueError, match="not found"):
         MLScoreOperator().run(ctx, {"model_name": "fraud"})
 
-
-# ---------------------------------------------------------------------------
-# Planning and wording
-# ---------------------------------------------------------------------------
 
 def test_scoring_requests_are_not_training_requests():
     from app.api.routes.chat import ChatService
 
     probe = type("Probe", (), {"_SCORE_RE": ChatService._SCORE_RE})()
-    yes = ["score this file with my churn model", "Use my churn model on these rows", "run the fraud model on this data",
-           "predict churn with my saved model", "batch predictions please", "rescore the customers"]
-    no = ["train a model to predict churn", "average score by region", "what is the credit score distribution",
-          "build a model with the price column", "predict churn", "score by region"]
+    yes = [
+        "score this file with my churn model",
+        "Use my churn model on these rows",
+        "run the fraud model on this data",
+        "predict churn with my saved model",
+        "batch predictions please",
+        "rescore the customers",
+    ]
+    no = [
+        "train a model to predict churn",
+        "average score by region",
+        "what is the credit score distribution",
+        "build a model with the price column",
+        "predict churn",
+        "score by region",
+    ]
     assert all(ChatService._is_score_intent(probe, m) for m in yes)
     assert not any(ChatService._is_score_intent(probe, m) for m in no)
 
@@ -149,10 +172,16 @@ def test_the_planner_can_name_a_model_and_the_step_is_described_by_code():
     from app.planning.llm_planner import _user_prompt, describe_step
     from app.planning.validator import validate_plan
 
-    checked = validate_plan([{"operator": "ml_score", "params": {"model_name": "fraud"}}], {"columns": []})
+    checked = validate_plan(
+        [{"operator": "ml_score", "params": {"model_name": "fraud"}}], {"columns": []}
+    )
     assert not checked.issues
-    assert describe_step({"operator": "ml_score", "params": {"model_name": "fraud"}}).endswith("model fraud")
-    assert '"MODELS": [{"name": "fraud"' in _user_prompt("q", {"columns": []}, {"models": [{"name": "fraud"}]})
+    assert describe_step({"operator": "ml_score", "params": {"model_name": "fraud"}}).endswith(
+        "model fraud"
+    )
+    assert '"MODELS": [{"name": "fraud"' in _user_prompt(
+        "q", {"columns": []}, {"models": [{"name": "fraud"}]}
+    )
 
 
 def test_the_answer_states_mix_cut_off_drift_and_realised_accuracy():
@@ -169,30 +198,36 @@ def test_the_answer_states_mix_cut_off_drift_and_realised_accuracy():
     assert "predictions** table artifact" in text
 
 
-# ---------------------------------------------------------------------------
-# End to end through chat, with no language model
-# ---------------------------------------------------------------------------
-
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_chat_scores_a_new_file_asks_which_model_and_keeps_users_apart(two_users, monkeypatch):
+async def test_chat_scores_a_new_file_asks_which_model_and_keeps_users_apart(
+    two_users, monkeypatch
+):
     from app.api.routes import chat
 
     monkeypatch.setattr(chat, "get_llm_service", lambda: None)
     client, [ana, ben] = two_users
-    history = await _upload(client, ana, _fraud(1500), "history")
-    trained = await client.post("/api/v1/ml/train", headers=ana, json={
-        "dataset_id": history, "target_column": "label", "optimize": False, "max_models": 1,
-        "model_name": "fraud_model"})
+    history = await upload_frame(client, ana, _fraud(1500), "history")
+    trained = await client.post(
+        "/api/v1/ml/train",
+        headers=ana,
+        json={
+            "dataset_id": history,
+            "target_column": "label",
+            "optimize": False,
+            "max_models": 1,
+            "model_name": "fraud_model",
+        },
+    )
     assert trained.status_code == 200, trained.text
 
-    new_id = await _upload(client, ana, _fraud(600, seed=11, shift=1.2), "next_week")
+    new_id = await upload_frame(client, ana, _fraud(600, seed=11, shift=1.2), "next_week")
     say = {"dataset_id": new_id, "message": "score this file with my fraud model"}
     res = await client.post("/api/v1/chat", headers=ana, json=say)
     assert res.status_code == 200, res.text
     answer = res.json()["data"]
     assert len(answer["agent_actions"]) == 1, answer["content"]
-    action, = answer["agent_actions"]
+    (action,) = answer["agent_actions"]
     assert action["operator"] == "ml_score", answer["content"]
     assert "I scored **all 600 rows**" in answer["content"]
     assert "**Drift check:** The new data differs a lot" in answer["content"]
@@ -201,23 +236,45 @@ async def test_chat_scores_a_new_file_asks_which_model_and_keeps_users_apart(two
     assert rows.status_code == 200 and "predicted_label" in rows.text
 
     # A second fitting model makes "my model" ambiguous: chat asks, then scores with the answer.
-    second = await client.post("/api/v1/ml/train", headers=ana, json={
-        "dataset_id": history, "target_column": "label", "optimize": False, "max_models": 1,
-        "model_name": "fraud_challenger"})
+    second = await client.post(
+        "/api/v1/ml/train",
+        headers=ana,
+        json={
+            "dataset_id": history,
+            "target_column": "label",
+            "optimize": False,
+            "max_models": 1,
+            "model_name": "fraud_challenger",
+        },
+    )
     assert second.status_code == 200, second.text
-    ask = await client.post("/api/v1/chat", headers=ana, json={"dataset_id": new_id,
-                                                               "message": "run my model on these rows"})
+    ask = await client.post(
+        "/api/v1/chat",
+        headers=ana,
+        json={"dataset_id": new_id, "message": "run my model on these rows"},
+    )
     asked = ask.json()["data"]
     assert asked["agent_actions"] == [], asked["content"]
     assert "Which one should I use?" in asked["content"]
     assert "fraud_challenger (predicts label, v1)" in asked["content"]
-    pick = await client.post("/api/v1/chat", headers=ana, json={
-        "dataset_id": new_id, "conversation_id": asked["conversation_id"], "message": "fraud_challenger"})
+    pick = await client.post(
+        "/api/v1/chat",
+        headers=ana,
+        json={
+            "dataset_id": new_id,
+            "conversation_id": asked["conversation_id"],
+            "message": "fraud_challenger",
+        },
+    )
     picked = pick.json()["data"]
-    assert picked["agent_actions"][0]["summary"]["model_name"] == "fraud_challenger", picked["content"]
+    assert picked["agent_actions"][0]["summary"]["model_name"] == "fraud_challenger", picked[
+        "content"
+    ]
 
     # Ben has no models; Ana's are invisible to him.
-    bens = await _upload(client, ben, _fraud(300, seed=2), "bens")
-    other = await client.post("/api/v1/chat", headers=ben, json={"dataset_id": bens, "message": say["message"]})
+    bens = await upload_frame(client, ben, _fraud(300, seed=2), "bens")
+    other = await client.post(
+        "/api/v1/chat", headers=ben, json={"dataset_id": bens, "message": say["message"]}
+    )
     assert other.json()["data"]["agent_actions"] == []
     assert "no saved models" in other.json()["data"]["content"]

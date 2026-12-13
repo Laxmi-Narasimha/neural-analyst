@@ -23,8 +23,10 @@ from app.core.serialization import to_jsonable
 
 
 def too_large_message(cap: int) -> str:
-    return (f"Batch scoring covers every row and is limited to {cap:,} rows; "
-            "split the file or raise ML_MAX_SCORING_ROWS")
+    return (
+        f"Batch scoring covers every row and is limited to {cap:,} rows; "
+        "split the file or raise ML_MAX_SCORING_ROWS"
+    )
 
 
 class MLScoringService:
@@ -48,24 +50,36 @@ class MLScoringService:
         from app.services.dataset_loader import DatasetLoaderService
 
         if not isinstance(model, ModelBundle):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                                detail="This model was saved without its preprocessing; retrain it to score files")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This model was saved without its preprocessing; retrain it to score files",
+            )
         cap = int(settings.ml.max_scoring_rows)
         try:
-            loaded = await DatasetLoaderService(self._session).load_dataset(dataset_id, owner_id=owner_id, max_rows=cap)
+            loaded = await DatasetLoaderService(self._session).load_dataset(
+                dataset_id, owner_id=owner_id, max_rows=cap
+            )
         except HTTPException:
             raise
         except Exception as e:
             if "too large" in str(e).lower():
-                raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                                    detail=too_large_message(cap)) from e
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=too_large_message(cap),
+                ) from e
             raise
         try:
             scored = await asyncio.to_thread(score_frame, model, loaded.df)
         except ValueError as e:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
-        overlap = training_overlap_warning(model_tags, dataset_id=dataset_id, dataset_version=loaded.version_hash,
-                                           realised=scored.realised)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
+            ) from e
+        overlap = training_overlap_warning(
+            model_tags,
+            dataset_id=dataset_id,
+            dataset_version=loaded.version_hash,
+            realised=scored.realised,
+        )
         if overlap:
             scored.warnings.append(overlap)
 
@@ -76,15 +90,20 @@ class MLScoringService:
             dataset_version=loaded.version_hash,
             operator_name="ml_score",
             operator_params={"model_name": model_name, "model_version": model_version},
-            operator_summary={"rows_scored": int(len(scored.table)), "drift": (scored.drift or {}).get("verdict")},
+            operator_summary={
+                "rows_scored": int(len(scored.table)),
+                "drift": (scored.drift or {}).get("verdict"),
+            },
         )
         await ArtifactIndexService(self._session).index_many(owner_id=owner_id, refs=[ref])
-        return to_jsonable({
-            "artifact_id": str(ref.artifact_id),
-            "model_name": model_name,
-            "model_version": model_version,
-            "dataset_id": str(dataset_id),
-            **scored.summary(),
-            "decision_threshold": getattr(model, "decision_threshold", None),
-            "calibrated": bool(getattr(model, "calibrator", None)),
-        })
+        return to_jsonable(
+            {
+                "artifact_id": str(ref.artifact_id),
+                "model_name": model_name,
+                "model_version": model_version,
+                "dataset_id": str(dataset_id),
+                **scored.summary(),
+                "decision_threshold": getattr(model, "decision_threshold", None),
+                "calibrated": bool(getattr(model, "calibrator", None)),
+            }
+        )

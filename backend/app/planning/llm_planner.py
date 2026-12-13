@@ -115,7 +115,13 @@ class PlannerOutcome:
 
 
 def planner_enabled() -> bool:
-    return os.getenv("LLM_PLANNER", "auto").strip().lower() not in {"off", "0", "false", "no", "disabled"}
+    return os.getenv("LLM_PLANNER", "auto").strip().lower() not in {
+        "off",
+        "0",
+        "false",
+        "no",
+        "disabled",
+    }
 
 
 def _clip(value: Any) -> str:
@@ -129,7 +135,10 @@ def describe_columns(schema: dict[str, Any] | None) -> list[dict[str, Any]]:
     for c in ((schema or {}).get("columns") or [])[:_MAX_COLUMNS_IN_PROMPT]:
         if not isinstance(c, dict) or not c.get("name"):
             continue
-        item: dict[str, Any] = {"name": str(c["name"]), "type": column_kind(c.get("inferred_type", ""))}
+        item: dict[str, Any] = {
+            "name": str(c["name"]),
+            "type": column_kind(c.get("inferred_type", "")),
+        }
         if c.get("is_potential_pii"):
             item["sensitive"] = True
             out.append(item)
@@ -137,7 +146,11 @@ def describe_columns(schema: dict[str, Any] | None) -> list[dict[str, Any]]:
         if is_identifier(c):
             item["identifier"] = True
         complete = complete_values(c)
-        if complete is not None and len(complete) <= _MAX_COMPLETE_VALUES and item["type"] != "numeric":
+        if (
+            complete is not None
+            and len(complete) <= _MAX_COMPLETE_VALUES
+            and item["type"] != "numeric"
+        ):
             item["values"] = [_clip(v) for v in complete]
         else:
             examples: list[str] = []
@@ -165,7 +178,9 @@ def describe_columns(schema: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
-def _dropped_dates_without_comparison(steps: list[dict[str, Any]], keep: list[int], detected: list[Any]) -> list[str]:
+def _dropped_dates_without_comparison(
+    steps: list[dict[str, Any]], keep: list[int], detected: list[Any]
+) -> list[str]:
     """Dates the parser found ("last month", "in Q1") are real restrictions unless the plan compares periods.
 
     Measured: a model dropped "last month" from "how much did we sell online last month?" and answered
@@ -173,25 +188,41 @@ def _dropped_dates_without_comparison(steps: list[dict[str, Any]], keep: list[in
     """
     if any(s.get("operator") == "period_compare" for s in steps):
         return []
-    dropped = [i for i, c in enumerate(detected) if i not in set(keep) and isinstance(c, dict) and c.get("op") == "date"]
+    dropped = [
+        i
+        for i, c in enumerate(detected)
+        if i not in set(keep) and isinstance(c, dict) and c.get("op") == "date"
+    ]
     if dropped:
-        return [f"detected filter {dropped[0]} is a date restriction from the question; keep it in "
-                "keep_detected_filters (only a period_compare plan replaces date filters)"]
+        return [
+            f"detected filter {dropped[0]} is a date restriction from the question; keep it in "
+            "keep_detected_filters (only a period_compare plan replaces date filters)"
+        ]
     return []
 
 
-def _period_filter_conflicts(steps: list[dict[str, Any]], filters: list[Any], kept: list[Any]) -> list[str]:
+def _period_filter_conflicts(
+    steps: list[dict[str, Any]], filters: list[Any], kept: list[Any]
+) -> list[str]:
     """A date filter on the column being compared would delete one of the two periods."""
     from app.services.chat_scope import condition_leaves
 
-    columns = {s["params"].get("time_column") for s in steps if s.get("operator") == "period_compare"}
+    columns = {
+        s["params"].get("time_column") for s in steps if s.get("operator") == "period_compare"
+    }
     if not columns:
         return []
     leaves = condition_leaves([f for f in list(filters) + list(kept) if isinstance(f, dict)])
-    bad = [c for c in leaves if c.get("op") == "date" and (c.get("column") in columns or not c.get("column"))]
+    bad = [
+        c
+        for c in leaves
+        if c.get("op") == "date" and (c.get("column") in columns or not c.get("column"))
+    ]
     if bad:
-        return ["period_compare already selects both periods; remove the date filters on the compared date "
-                "column (drop them from keep_detected_filters and filters)"]
+        return [
+            "period_compare already selects both periods; remove the date filters on the compared date "
+            "column (drop them from keep_detected_filters and filters)"
+        ]
     return []
 
 
@@ -203,7 +234,11 @@ def _check_kept(keep: list[int], detected: list[Any], schema: dict[str, Any] | N
     issues = []
     for i in keep:
         cond = detected[i] if i < len(detected) else None
-        if not isinstance(cond, dict) or "children" in cond or cond.get("op") not in {"eq", "ne", "in", "not_in"}:
+        if (
+            not isinstance(cond, dict)
+            or "children" in cond
+            or cond.get("op") not in {"eq", "ne", "in", "not_in"}
+        ):
             continue
         values = cond.get("value") if isinstance(cond.get("value"), list) else [cond.get("value")]
         if cond.get("column"):
@@ -215,11 +250,19 @@ def _check_kept(keep: list[int], detected: list[Any], schema: dict[str, Any] | N
             known = [c for c in view.columns if c.values and not c.sensitive]
             if not known or len(known) < len([c for c in view.columns if c.kind == "categorical"]):
                 continue  # some categorical columns have no complete value list; binding will decide
-            bad = [v for v in values
-                   if not any(str(v).strip().casefold() in {x.strip().casefold() for x in c.values} for c in known)]
+            bad = [
+                v
+                for v in values
+                if not any(
+                    str(v).strip().casefold() in {x.strip().casefold() for x in c.values}
+                    for c in known
+                )
+            ]
         if bad:
-            issues.append(f"detected filter {i} ({bad[0]!r}) matches no value in the data; drop it from "
-                          "keep_detected_filters and, if it is a real restriction, write it in filters with its column")
+            issues.append(
+                f"detected filter {i} ({bad[0]!r}) matches no value in the data; drop it from "
+                "keep_detected_filters and, if it is a real restriction, write it in filters with its column"
+            )
     return issues
 
 
@@ -272,7 +315,9 @@ def _extract_json(text: str) -> Optional[dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def _user_prompt(question: str, schema: dict[str, Any] | None, context: dict[str, Any] | None) -> str:
+def _user_prompt(
+    question: str, schema: dict[str, Any] | None, context: dict[str, Any] | None
+) -> str:
     ctx = context or {}
     payload = {
         "OPERATORS": catalog_for_prompt(),
@@ -299,10 +344,15 @@ async def plan_question(
 ) -> PlannerOutcome:
     """Ask the LLM for a plan and return it only if it validates against the schema."""
     if llm is None or not planner_enabled() or not getattr(llm, "is_available", True):
-        return PlannerOutcome(status="unavailable", reason="No language model is configured for planning.")
+        return PlannerOutcome(
+            status="unavailable", reason="No language model is configured for planning."
+        )
     from app.services.llm_service import Message
 
-    messages = [Message(role="system", content=SYSTEM_PROMPT), Message(role="user", content=_user_prompt(question, schema, context))]
+    messages = [
+        Message(role="system", content=SYSTEM_PROMPT),
+        Message(role="user", content=_user_prompt(question, schema, context)),
+    ]
     outcome = PlannerOutcome(status="error")
     for attempt in range(1 + max(0, int(max_repairs))):
         outcome.attempts = attempt + 1
@@ -317,7 +367,11 @@ async def plan_question(
                 response = await llm.complete(**kwargs)
         except Exception as e:  # network, quota, provider errors
             logger.warning(f"LLM planner call failed: {e}")
-            return PlannerOutcome(status="error", reason="The planning model could not be reached.", attempts=attempt + 1)
+            return PlannerOutcome(
+                status="error",
+                reason="The planning model could not be reached.",
+                attempts=attempt + 1,
+            )
 
         content = getattr(response, "content", "") or ""
         data = _extract_json(content)
@@ -328,10 +382,19 @@ async def plan_question(
             raw_restrictions = data.get("unhandled_restrictions") or []
             if not isinstance(raw_restrictions, list):
                 raw_restrictions = [raw_restrictions]
-            restrictions = [_safe_text(r, 120) for r in raw_restrictions[:5]
-                            if r is not None and str(r).strip() and str(r).strip().casefold() not in {"none", "null", "n/a"}]
+            restrictions = [
+                _safe_text(r, 120)
+                for r in raw_restrictions[:5]
+                if r is not None
+                and str(r).strip()
+                and str(r).strip().casefold() not in {"none", "null", "n/a"}
+            ]
             if status == "unsupported":
-                return PlannerOutcome(status="unsupported", reason=_safe_text(data.get("reason")), attempts=attempt + 1)
+                return PlannerOutcome(
+                    status="unsupported",
+                    reason=_safe_text(data.get("reason")),
+                    attempts=attempt + 1,
+                )
             if status == "clarify":
                 clar = data.get("clarification") or {}
                 return PlannerOutcome(
@@ -352,23 +415,39 @@ async def plan_question(
                 )
             result = validate_plan(data.get("steps"), schema)
             filter_notes: list[str] = []
-            filters, filter_issues = validate_filters(data.get("filters") or [], schema, filter_notes)
+            filters, filter_issues = validate_filters(
+                data.get("filters") or [], schema, filter_notes
+            )
             n_detected = len((context or {}).get("detected_filters") or [])
             keep_raw = data.get("keep_detected_filters")
             keep: Optional[list[int]] = None
             keep_issues: list[str] = []
             if keep_raw is not None:
-                if not isinstance(keep_raw, list) or not all(isinstance(i, int) and 0 <= i < n_detected for i in keep_raw):
-                    keep_issues.append(f"keep_detected_filters must list indices between 0 and {n_detected - 1}")
+                if not isinstance(keep_raw, list) or not all(
+                    isinstance(i, int) and 0 <= i < n_detected for i in keep_raw
+                ):
+                    keep_issues.append(
+                        f"keep_detected_filters must list indices between 0 and {n_detected - 1}"
+                    )
                 else:
                     keep = sorted(set(keep_raw))
             if keep:
-                keep_issues += _check_kept(keep, (context or {}).get("detected_filters") or [], schema)
+                keep_issues += _check_kept(
+                    keep, (context or {}).get("detected_filters") or [], schema
+                )
             if keep is not None:
-                keep_issues += _dropped_dates_without_comparison(result.steps, keep, (context or {}).get("detected_filters") or [])
+                keep_issues += _dropped_dates_without_comparison(
+                    result.steps, keep, (context or {}).get("detected_filters") or []
+                )
             keep_issues += _period_filter_conflicts(
-                result.steps, filters, [d for i, d in enumerate((context or {}).get("detected_filters") or [])
-                                        if keep is None or i in keep])
+                result.steps,
+                filters,
+                [
+                    d
+                    for i, d in enumerate((context or {}).get("detected_filters") or [])
+                    if keep is None or i in keep
+                ],
+            )
             issues = result.issues + filter_issues + keep_issues
             if result.ok and not issues:
                 return PlannerOutcome(
@@ -385,16 +464,28 @@ async def plan_question(
             Message(role="assistant", content=content[:4000]),
             Message(
                 role="user",
-                content=problem + " Fix it using only listed operators and exact column names, and reply with the JSON object only.",
+                content=problem
+                + " Fix it using only listed operators and exact column names, and reply with the JSON object only.",
             ),
         ]
         outcome = PlannerOutcome(status="error", reason=problem, attempts=attempt + 1)
     return outcome
 
 
-_AGG_LABEL = {"sum": "total", "mean": "average", "median": "median", "min": "minimum", "max": "maximum"}
+_AGG_LABEL = {
+    "sum": "total",
+    "mean": "average",
+    "median": "median",
+    "min": "minimum",
+    "max": "maximum",
+}
 _FREQ_LABEL = {"D": "daily", "W": "weekly", "M": "monthly", "Q": "quarterly", "Y": "yearly"}
-_RANK_LABEL = {"value_mean": "average", "value_sum": "total", "value_median": "median", "count": "row count"}
+_RANK_LABEL = {
+    "value_mean": "average",
+    "value_sum": "total",
+    "value_median": "median",
+    "count": "row count",
+}
 
 
 def describe_step(step: dict[str, Any]) -> str:
@@ -417,7 +508,9 @@ def describe_step(step: dict[str, Any]) -> str:
         return f"{p.get('group_by')} ranked by {metric}{measure}, {order} first"
     if op == "resample_aggregate":
         what = p.get("value_column") or "row count"
-        return f"{_FREQ_LABEL.get(p.get('freq') or 'M', 'monthly')} {what} over {p.get('time_column')}"
+        return (
+            f"{_FREQ_LABEL.get(p.get('freq') or 'M', 'monthly')} {what} over {p.get('time_column')}"
+        )
     if op == "ratio":
         top = p.get("numerator_column")
         if p.get("subtract_column"):
@@ -428,11 +521,15 @@ def describe_step(step: dict[str, Any]) -> str:
         what = p.get("value_column") or "rows"
         return f"share of {what} by {p.get('group_by')}"
     if op == "period_compare":
-        agg = {"sum": "total", "mean": "average", "count": "row count"}.get(p.get("aggregation") or "sum", "total")
+        agg = {"sum": "total", "mean": "average", "count": "row count"}.get(
+            p.get("aggregation") or "sum", "total"
+        )
         what = "row count" if agg == "row count" else f"{agg} {p.get('value_column')}"
-        return (f"{what} from {p.get('current_start')} to {_last_day(p.get('current_end'))} vs "
-                f"{p.get('previous_start')} to {_last_day(p.get('previous_end'))}"
-                + (f", change by {p['group_by']}" if p.get("group_by") else ""))
+        return (
+            f"{what} from {p.get('current_start')} to {_last_day(p.get('current_end'))} vs "
+            f"{p.get('previous_start')} to {_last_day(p.get('previous_end'))}"
+            + (f", change by {p['group_by']}" if p.get("group_by") else "")
+        )
     if op == "forecast_scan":
         return f"forecast of {p.get('value_column')} over {p.get('time_column')}"
     if op == "ml_train_baseline":
@@ -444,13 +541,15 @@ def describe_step(step: dict[str, Any]) -> str:
     if op == "distribution_chart":
         return f"distribution of {p.get('column')}"
     spec = CATALOG.get(str(op))
-    return (spec.description.rstrip(".").lower() if spec else str(op))
+    return spec.description.rstrip(".").lower() if spec else str(op)
 
 
 def _last_day(end: Any) -> str:
     """Ends are exclusive in plans; people read the last included day."""
     try:
-        from datetime import date as _date, timedelta as _td
+        from datetime import date as _date
+        from datetime import timedelta as _td
+
         return (_date.fromisoformat(str(end)[:10]) - _td(days=1)).isoformat()
     except (TypeError, ValueError):
         return str(end)

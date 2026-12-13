@@ -58,7 +58,11 @@ def _platform_database() -> tuple[Optional[Path], Optional[str], Optional[int]]:
     if url.get_backend_name() == "sqlite":
         db = url.database or ""
         return (None if db in _MEMORY else _resolve_path(db)), None, None
-    return None, url.host, url.port or (5432 if url.get_backend_name().startswith("postgres") else 3306)
+    return (
+        None,
+        url.host,
+        url.port or (5432 if url.get_backend_name().startswith("postgres") else 3306),
+    )
 
 
 def _addresses(host: str, port: int) -> set[str]:
@@ -73,8 +77,16 @@ def _is_internal(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return any((ip.is_loopback, ip.is_private, ip.is_link_local, ip.is_reserved,
-                ip.is_multicast, ip.is_unspecified))
+    return any(
+        (
+            ip.is_loopback,
+            ip.is_private,
+            ip.is_link_local,
+            ip.is_reserved,
+            ip.is_multicast,
+            ip.is_unspecified,
+        )
+    )
 
 
 def check_sqlite(database: str) -> None:

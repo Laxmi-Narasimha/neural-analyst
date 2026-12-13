@@ -64,11 +64,13 @@ class DatasetTransformService:
         # Fetch dataset + job payload, and mark job running. Keep this DB session short.
         async with db_manager.session() as session:
             ds_res = await session.execute(
-                select(Dataset).where(Dataset.id == dataset_id, Dataset.is_deleted == False)  # noqa: E712
+                select(Dataset).where(Dataset.id == dataset_id, Dataset.is_deleted.is_(False))  # noqa: E712
             )
             dataset = ds_res.scalars().first()
             if dataset is None:
-                logger.warning("Dataset not found for transform", context=context, dataset_id=str(dataset_id))
+                logger.warning(
+                    "Dataset not found for transform", context=context, dataset_id=str(dataset_id)
+                )
                 return
 
             set_request_context(user_id=str(dataset.owner_id))
@@ -79,7 +81,7 @@ class DatasetTransformService:
                 job_res = await session.execute(
                     select(Job).where(
                         Job.id == job_id,
-                        Job.is_deleted == False,  # noqa: E712
+                        Job.is_deleted.is_(False),  # noqa: E712
                         Job.owner_id == dataset.owner_id,
                     )
                 )
@@ -105,7 +107,9 @@ class DatasetTransformService:
             original_filename = str(dataset.original_filename)
             file_path = str(dataset.file_path)
             file_format_raw = str(dataset.file_format or "").lower()
-            profile_report = dataset.profile_report if isinstance(dataset.profile_report, dict) else {}
+            profile_report = (
+                dataset.profile_report if isinstance(dataset.profile_report, dict) else {}
+            )
 
         # Parse + transform outside DB session.
         try:
@@ -115,7 +119,9 @@ class DatasetTransformService:
 
             label = payload.get("label") if isinstance(payload, dict) else None
             label = str(label)[:255] if label else None
-            set_as_current = bool(payload.get("set_as_current", True)) if isinstance(payload, dict) else True
+            set_as_current = (
+                bool(payload.get("set_as_current", True)) if isinstance(payload, dict) else True
+            )
 
             # Best-effort parent version hash (for provenance).
             parent_hash = None
@@ -180,11 +186,23 @@ class DatasetTransformService:
             )
 
         except DatasetTransformError as e:
-            await self._fail_job(job_id=job_id, owner_id=owner_id, dataset_id=dataset_id, error=str(e), traceback_text=None)
+            await self._fail_job(
+                job_id=job_id,
+                owner_id=owner_id,
+                dataset_id=dataset_id,
+                error=str(e),
+                traceback_text=None,
+            )
             return
         except Exception as e:
             tb = traceback.format_exc()
-            await self._fail_job(job_id=job_id, owner_id=owner_id, dataset_id=dataset_id, error=str(e), traceback_text=tb)
+            await self._fail_job(
+                job_id=job_id,
+                owner_id=owner_id,
+                dataset_id=dataset_id,
+                error=str(e),
+                traceback_text=tb,
+            )
             return
 
         # Persist version + optionally activate it.
@@ -196,7 +214,7 @@ class DatasetTransformService:
                     job_res = await session.execute(
                         select(Job).where(
                             Job.id == job_id,
-                            Job.is_deleted == False,  # noqa: E712
+                            Job.is_deleted.is_(False),  # noqa: E712
                             Job.owner_id == owner_id,
                         )
                     )
@@ -231,7 +249,7 @@ class DatasetTransformService:
                 ds_res = await session.execute(
                     select(Dataset).where(
                         Dataset.id == dataset_id,
-                        Dataset.is_deleted == False,  # noqa: E712
+                        Dataset.is_deleted.is_(False),  # noqa: E712
                         Dataset.owner_id == owner_id,
                     )
                 )
@@ -244,7 +262,7 @@ class DatasetTransformService:
                         DatasetVersion.dataset_id == dataset_id,
                         DatasetVersion.owner_id == owner_id,
                         DatasetVersion.version_hash == version_hash,
-                        DatasetVersion.is_deleted == False,  # noqa: E712
+                        DatasetVersion.is_deleted.is_(False),  # noqa: E712
                     )
                 )
                 version = v_res.scalars().first()
@@ -269,7 +287,9 @@ class DatasetTransformService:
                 version.file_size_bytes = file_size_bytes
                 version.row_count = int(profile.row_count)
                 version.column_count = int(profile.column_count)
-                version.schema_info = to_jsonable({"columns": [c.to_dict() for c in profile.columns]})
+                version.schema_info = to_jsonable(
+                    {"columns": [c.to_dict() for c in profile.columns]}
+                )
                 version.quality_score = float(profile.overall_quality_score)
                 version.quality_report = to_jsonable(
                     {
@@ -291,7 +311,9 @@ class DatasetTransformService:
                     dataset.error_message = None
                     dataset.row_count = int(profile.row_count)
                     dataset.column_count = int(profile.column_count)
-                    dataset.schema_info = to_jsonable({"columns": [c.to_dict() for c in profile.columns]})
+                    dataset.schema_info = to_jsonable(
+                        {"columns": [c.to_dict() for c in profile.columns]}
+                    )
                     dataset.quality_score = float(profile.overall_quality_score)
                     dataset.quality_report = to_jsonable(
                         {
@@ -304,7 +326,9 @@ class DatasetTransformService:
                     dataset.profile_report = to_jsonable(profile.to_dict())
                     dataset.updated_by = owner_id
 
-                    await session.execute(delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id))
+                    await session.execute(
+                        delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id)
+                    )
                     for col in profile.columns:
                         session.add(
                             DatasetColumn(
@@ -359,7 +383,13 @@ class DatasetTransformService:
 
         except Exception as e:
             tb = traceback.format_exc()
-            await self._fail_job(job_id=job_id, owner_id=owner_id, dataset_id=dataset_id, error=str(e), traceback_text=tb)
+            await self._fail_job(
+                job_id=job_id,
+                owner_id=owner_id,
+                dataset_id=dataset_id,
+                error=str(e),
+                traceback_text=tb,
+            )
 
     async def _fail_job(
         self,
@@ -385,7 +415,7 @@ class DatasetTransformService:
             job_res = await session.execute(
                 select(Job).where(
                     Job.id == job_id,
-                    Job.is_deleted == False,  # noqa: E712
+                    Job.is_deleted.is_(False),  # noqa: E712
                     Job.owner_id == owner_id,
                 )
             )

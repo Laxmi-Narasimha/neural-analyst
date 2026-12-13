@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.compute.executor import ComputeExecutor
-from app.compute.plans import eda_p0_plan
+from app.compute.plans import first_look_plan
 from app.core.logging import LogContext, clear_request_context, get_logger, set_request_context
 from app.core.serialization import to_jsonable
 from app.models import (
@@ -34,7 +34,9 @@ def _artifact_to_dict(a: Any) -> dict[str, Any]:
         "created_at": getattr(a, "created_at", None),
         "storage_path": getattr(a, "storage_path", None),
         "preview": getattr(a, "preview", None),
-        "dataset_id": str(getattr(a, "dataset_id", None)) if getattr(a, "dataset_id", None) else None,
+        "dataset_id": str(getattr(a, "dataset_id", None))
+        if getattr(a, "dataset_id", None)
+        else None,
         "dataset_version": getattr(a, "dataset_version", None),
         "operator_name": getattr(a, "operator_name", None),
         "operator_params": getattr(a, "operator_params", None) or {},
@@ -71,9 +73,7 @@ def _artifact_refs_from_results(results: Any) -> list[dict[str, Any]]:
     return out[:50]
 
 
-async def _update_parent_action_feed(
-    session, *, owner_id: UUID, child: Analysis
-) -> None:
+async def _update_parent_action_feed(session, *, owner_id: UUID, child: Analysis) -> None:
     cfg = child.config if isinstance(child.config, dict) else {}
     parent_id = cfg.get("parent_analysis_id")
     if not parent_id:
@@ -86,7 +86,7 @@ async def _update_parent_action_feed(
     res = await session.execute(
         select(Analysis).where(
             Analysis.id == parent_uuid,
-            Analysis.is_deleted == False,  # noqa: E712
+            Analysis.is_deleted.is_(False),  # noqa: E712
             Analysis.owner_id == owner_id,
         )
     )
@@ -136,8 +136,12 @@ async def _update_parent_action_feed(
                 "kind": "analysis",
                 "title": str(child.name or "Action"),
                 "detail": str(child.description or ""),
-                "params": cfg.get("action_params") if isinstance(cfg.get("action_params"), dict) else {},
-                "created_at": child.created_at.isoformat() if getattr(child, "created_at", None) else now_iso,
+                "params": cfg.get("action_params")
+                if isinstance(cfg.get("action_params"), dict)
+                else {},
+                "created_at": child.created_at.isoformat()
+                if getattr(child, "created_at", None)
+                else now_iso,
                 "analysis_id": child_id,
                 "status": status_val,
                 "status_message": child.status_message,
@@ -159,19 +163,27 @@ class AnalysisExecutionService:
 
     async def run_analysis(self, analysis_id: UUID, job_id: Optional[UUID] = None) -> None:
         set_request_context(request_id=str(job_id or analysis_id))
-        context = LogContext(component="AnalysisExecutionService", operation="run_analysis", request_id=str(analysis_id))
+        context = LogContext(
+            component="AnalysisExecutionService",
+            operation="run_analysis",
+            request_id=str(analysis_id),
+        )
 
         try:
             async with db_manager.session() as session:
                 res = await session.execute(
                     select(Analysis).where(
                         Analysis.id == analysis_id,
-                        Analysis.is_deleted == False,  # noqa: E712
+                        Analysis.is_deleted.is_(False),  # noqa: E712
                     )
                 )
                 analysis = res.scalars().first()
                 if analysis is None:
-                    logger.warning("Analysis not found for execution", context=context, analysis_id=str(analysis_id))
+                    logger.warning(
+                        "Analysis not found for execution",
+                        context=context,
+                        analysis_id=str(analysis_id),
+                    )
                     return
 
                 owner_id = analysis.owner_id
@@ -182,7 +194,7 @@ class AnalysisExecutionService:
                     job_res = await session.execute(
                         select(Job).where(
                             Job.id == job_id,
-                            Job.is_deleted == False,  # noqa: E712
+                            Job.is_deleted.is_(False),  # noqa: E712
                             Job.owner_id == owner_id,
                         )
                     )
@@ -195,7 +207,11 @@ class AnalysisExecutionService:
                         job.completed_at = datetime.utcnow()
                         job.status_message = job.status_message or "Cancelled"
                     await session.commit()
-                    logger.info("Analysis already cancelled; skipping", context=context, analysis_id=str(analysis_id))
+                    logger.info(
+                        "Analysis already cancelled; skipping",
+                        context=context,
+                        analysis_id=str(analysis_id),
+                    )
                     return
 
                 analysis.status = AnalysisStatus.RUNNING
@@ -224,12 +240,14 @@ class AnalysisExecutionService:
                     )
 
                     if analysis.analysis_type != AnalysisType.EDA:
-                        raise NotImplementedError(f"Analysis type '{analysis.analysis_type.value}' not implemented yet")
+                        raise NotImplementedError(
+                            f"Analysis type '{analysis.analysis_type.value}' not implemented yet"
+                        )
 
                     config = analysis.config or {}
                     plan = config.get("plan")
                     if not isinstance(plan, list):
-                        plan = eda_p0_plan()
+                        plan = first_look_plan()
 
                     sample_rows = config.get("sample_rows")
                     try:
@@ -306,13 +324,17 @@ class AnalysisExecutionService:
                             {
                                 "operator": result.operator_name,
                                 "summary": to_jsonable(result.summary),
-                                "artifacts": to_jsonable([_artifact_to_dict(a) for a in result.artifacts]),
+                                "artifacts": to_jsonable(
+                                    [_artifact_to_dict(a) for a in result.artifacts]
+                                ),
                             }
                         )
 
                         progress = float(min(1.0, (i + 1) / float(total_steps)))
                         analysis.progress = progress
-                        analysis.status_message = f"Completed {i + 1}/{total_steps}: {operator_name}"
+                        analysis.status_message = (
+                            f"Completed {i + 1}/{total_steps}: {operator_name}"
+                        )
                         analysis.results = {"steps": steps_out}
                         analysis.updated_by = owner_id
 
@@ -357,10 +379,18 @@ class AnalysisExecutionService:
                     # Always attach a narrative markdown (deterministic by default; optional LLM rewrite).
                     narrative = await NarratorService().narrate_eda(
                         analysis_name=str(analysis.name or "Data Speaks"),
-                        run_meta=analysis.results.get("run_meta") if isinstance(analysis.results, dict) else {},
-                        takeaways=analysis.results.get("takeaways") if isinstance(analysis.results, dict) else [],
-                        suggested_prompts=analysis.results.get("suggested_prompts") if isinstance(analysis.results, dict) else [],
-                        insights=analysis.insights if isinstance(getattr(analysis, "insights", None), list) else [],
+                        run_meta=analysis.results.get("run_meta")
+                        if isinstance(analysis.results, dict)
+                        else {},
+                        takeaways=analysis.results.get("takeaways")
+                        if isinstance(analysis.results, dict)
+                        else [],
+                        suggested_prompts=analysis.results.get("suggested_prompts")
+                        if isinstance(analysis.results, dict)
+                        else [],
+                        insights=analysis.insights
+                        if isinstance(getattr(analysis, "insights", None), list)
+                        else [],
                         steps=steps_out,
                     )
                     if isinstance(analysis.results, dict):
@@ -374,7 +404,9 @@ class AnalysisExecutionService:
                     analysis.progress = 1.0
                     analysis.status_message = "Completed"
                     if analysis.started_at:
-                        analysis.duration_seconds = (analysis.completed_at - analysis.started_at).total_seconds()
+                        analysis.duration_seconds = (
+                            analysis.completed_at - analysis.started_at
+                        ).total_seconds()
                     analysis.updated_by = owner_id
 
                     if job is not None:
@@ -383,7 +415,10 @@ class AnalysisExecutionService:
                         job.completed_at = datetime.utcnow()
                         job.status_message = "Completed"
                         job.result = to_jsonable(
-                            {"analysis_id": str(analysis.id), "dataset_id": str(analysis.dataset_id)}
+                            {
+                                "analysis_id": str(analysis.id),
+                                "dataset_id": str(analysis.dataset_id),
+                            }
                         )
 
                     # If this analysis is a child "action", update the parent's action feed.

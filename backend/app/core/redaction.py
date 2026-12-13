@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 REDACTION_TOKEN = "[REDACTED]"
 
 
@@ -37,4 +36,3 @@ def mask_preview(preview: dict[str, Any], pii_columns: set[str]) -> dict[str, An
         # Keep structure stable; do not mutate original.
         p["preview_rows"] = mask_pii_rows([r for r in rows if isinstance(r, dict)], pii_columns)
     return p
-
