@@ -36,24 +36,53 @@ def main() -> int:
                     body["conversation_id"] = str(args.conversation)
                 response = client.post("chat", json=body)
             else:
-                response = client.get(f"artifacts/{args.artifact}/rows", params={"offset": args.offset, "limit": args.limit})
+                response = client.get(
+                    f"artifacts/{args.artifact}/rows",
+                    params={"offset": args.offset, "limit": args.limit},
+                )
             response.raise_for_status()
             data = response.json()["data"]
     except httpx.HTTPStatusError as exc:
-        print(f"API returned HTTP {exc.response.status_code}: {exc.response.text[:600]}", file=sys.stderr)
+        print(
+            f"API returned HTTP {exc.response.status_code}: {exc.response.text[:600]}",
+            file=sys.stderr,
+        )
         return 1
     except (httpx.RequestError, ValueError, KeyError) as exc:
         print(f"Could not read the Neural Analyst response: {exc}", file=sys.stderr)
         return 1
 
     if args.command == "questions":
-        data = {key: data.get(key) for key in ("id", "name", "status", "error_message", "row_count", "starter_questions")}
+        data = {
+            key: data.get(key)
+            for key in ("id", "name", "status", "error_message", "row_count", "starter_questions")
+        }
     elif args.command == "ask":
         data = {
-            **{key: data.get(key) for key in ("conversation_id", "content", "clarification", "metadata", "suggestions")},
+            **{
+                key: data.get(key)
+                for key in (
+                    "conversation_id",
+                    "content",
+                    "clarification",
+                    "metadata",
+                    "suggestions",
+                )
+            },
             "artifacts": [
-                {key: artifact.get(key) for key in ("artifact_id", "artifact_type", "name", "operator_name", "dataset_version", "operator_params")}
-                for action in data.get("agent_actions", []) for artifact in action.get("artifacts", [])
+                {
+                    key: artifact.get(key)
+                    for key in (
+                        "artifact_id",
+                        "artifact_type",
+                        "name",
+                        "operator_name",
+                        "dataset_version",
+                        "operator_params",
+                    )
+                }
+                for action in data.get("agent_actions", [])
+                for artifact in action.get("artifacts", [])
             ],
         }
     print(json.dumps(data, indent=2, ensure_ascii=True))
