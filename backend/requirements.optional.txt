@@ -1,0 +1,15 @@
+# The app runs without these. Each one is used only if it is installed.
+
+# More model families and hyperparameter search for training
+xgboost>=2.0.0,<3.0.0
+lightgbm>=4.2.0,<5.0.0
+catboost>=1.2.0,<2.0.0
+optuna>=3.5.0,<4.0.0
+
+# SHAP explanations, seasonal decomposition, Prophet forecasts
+shap>=0.44.0
+statsmodels>=0.14.0,<1.0.0
+prophet>=1.1.0,<2.0.0
+
+# Vector store for document readiness checks (VECTOR_STORE=pinecone)
+pinecone-client>=3.0.0,<4.0.0

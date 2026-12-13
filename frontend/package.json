@@ -1,0 +1,29 @@
+{
+  "name": "neural-analyst-web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "framer-motion": "^12.23.25",
+    "next": "^16.5.1",
+    "plotly.js": "^4.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "react-plotly.js": "^4.1.0"
+  },
+  "devDependencies": {
+    "eslint": "^9",
+    "eslint-config-next": "^16.5.1",
+    "prettier": "^3.10.2"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}

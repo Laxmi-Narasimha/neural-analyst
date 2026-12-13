@@ -1,0 +1,97 @@
+.page {
+  max-width: 784px;
+  padding: 32px;
+}
+
+.title {
+  margin-bottom: 24px;
+  font-size: 2.25rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #e6e4df;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 2px solid transparent;
+  color: #6b7280;
+  font-size: 0.9375rem;
+}
+
+.tab.active {
+  border-color: #1a1a1a;
+  color: #1a1a1a;
+}
+
+.card {
+  padding: 4px 20px;
+  border: 1px solid #e6e4df;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid #f0eeea;
+  font-size: 0.9375rem;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row dt {
+  color: #6b7280;
+}
+
+.row dd {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.help {
+  margin-top: 16px;
+  color: #6b7280;
+  font-size: 0.875rem;
+}
+
+.help a {
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.button {
+  padding: 10px 18px;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.notice {
+  color: #15803d;
+}

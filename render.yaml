@@ -1,8 +1,8 @@
 services:
   - type: web
-    name: ai-data-analyst-backend
+    name: neural-analyst-api
     env: docker
-    rootDir: ai-data-analyst/backend
+    rootDir: backend
     dockerfilePath: Dockerfile
     healthCheckPath: /health
     autoDeploy: true
@@ -21,9 +21,9 @@ services:
         value: "true"
       - key: DATABASE_URL
         fromDatabase:
-          name: ai-data-analyst-db
+          name: neural-analyst-db
           property: connectionString
-      - key: SECRET_KEY
+      - key: SECURITY_SECRET_KEY
         generateValue: true
       - key: OPENAI_API_KEY
         sync: false
@@ -39,6 +39,6 @@ services:
         sync: false
 
 databases:
-  - name: ai-data-analyst-db
-    databaseName: ai_data_analyst
+  - name: neural-analyst-db
+    databaseName: neural_analyst
     plan: free

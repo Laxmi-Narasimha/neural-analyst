@@ -1,0 +1,21 @@
+.footer {
+  padding: 28px 0;
+  border-top: 1px solid #e6e4df;
+  color: #6b7280;
+  font-size: 0.875rem;
+}
+
+.container {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.links {
+  display: flex;
+  gap: 24px;
+}

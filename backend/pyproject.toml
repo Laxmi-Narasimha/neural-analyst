@@ -1,0 +1,39 @@
+[project]
+name = "neural-analyst"
+description = "Ask questions of tabular data in plain language; deterministic code computes the answer."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Laxmi Narasimha" }]
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Repository = "https://github.com/Laxmi-Narasimha/neural-analyst"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "app.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "--strict-markers --tb=short"
+markers = ["integration: runs the API against a temporary workspace"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

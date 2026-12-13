@@ -1,49 +1,40 @@
-# macOS
+# OS
 .DS_Store
-
-# Git (nested repos inside monorepo)
-**/.git/
+Thumbs.db
 
 # Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
+*.py[cod]
+.venv/
+venv/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
 .coverage
+.coverage.*
 coverage_html/
-htmlcov/
-.tox/
-.venv/
-venv/
-ENV/
-env/
 
-# Env files (do not commit secrets)
+# Environment files
 .env
-**/.env
 .env.*
-**/.env.*
 !.env.example
-!**/.env.example
-!.env.template
-!**/.env.template
 
-# Node / Next
+# Node
 node_modules/
 .next/
-dist/
-build/
+next-env.d.ts
+/frontend/AGENTS.md
 
-# App runtime data
-uploads/
-artifacts/
-storage_cache/
-models/
-**/artifacts/
-*.sqlite
+# Local databases and logs
 *.db
+*.sqlite
 *.log
+
+# Runtime data written by the backend
+/backend/uploads/
+/backend/artifacts/
+/backend/storage_cache/
+/backend/models/
+/backend/model_registry/
+/backend/demo_workspace/
+/backend/evals/talk_eval/results/

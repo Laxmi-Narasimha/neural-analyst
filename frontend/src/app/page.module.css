@@ -1,0 +1,77 @@
+.page {
+  min-height: 72vh;
+  padding: clamp(6rem, 12vw, 11rem) 24px 6rem;
+}
+
+.hero,
+.details {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.hero {
+  max-width: 850px;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: clamp(2.6rem, 7vw, 5.2rem);
+  line-height: 1.02;
+}
+
+.intro {
+  max-width: 620px;
+  margin: 2rem auto 0;
+  color: #555;
+  font-size: clamp(1rem, 1.8vw, 1.15rem);
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 2.5rem;
+}
+
+.actions a {
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.primary {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.secondary {
+  border: 1px solid #bbb;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 36px;
+  margin-top: 7rem;
+  padding-top: 3rem;
+  border-top: 1px solid #ddd;
+}
+
+.details h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.7rem;
+}
+
+.details p {
+  color: #555;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 700px) {
+  .details {
+    grid-template-columns: 1fr;
+    margin-top: 4rem;
+  }
+}

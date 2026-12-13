@@ -5,29 +5,23 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-Push-Location $RepoRoot
+Push-Location (Resolve-Path (Join-Path $PSScriptRoot ".."))
 
 try {
-    $files = @("docker-compose.yml")
-    if ($Celery) {
-        $files += "docker-compose.celery.yml"
-    }
-    if ($Minio) {
-        $files += "docker-compose.minio.yml"
+    if (-not (Test-Path "backend\.env")) {
+        Copy-Item "backend\.env.example" "backend\.env"
+        Write-Host "Created backend\.env. Add a model provider key there to enable the LLM planner."
     }
 
-    $args = @("compose")
-    foreach ($f in $files) {
-        $args += @("-f", $f)
-    }
-    $args += @("up", "--build")
-    if ($Detach) {
-        $args += "-d"
-    }
+    $ComposeArgs = @("compose", "-f", "docker-compose.yml")
+    if ($Celery) { $ComposeArgs += @("-f", "docker-compose.celery.yml") }
+    if ($Minio) { $ComposeArgs += @("-f", "docker-compose.minio.yml") }
+    $ComposeArgs += @("up", "--build")
+    if ($Detach) { $ComposeArgs += "-d" }
 
-    docker @args
+    Write-Host "App: http://localhost:3000"
+    Write-Host "API: http://localhost:8000/docs"
+    docker @ComposeArgs
 } finally {
     Pop-Location
 }

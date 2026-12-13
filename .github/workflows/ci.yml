@@ -1,58 +1,79 @@
-name: ci
+name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
   pull_request:
-    branches: ["main"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  backend-tests:
+  backend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ai-data-analyst/backend
+        working-directory: backend
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Tests
+        run: pytest -q
+      - name: Demo answers
+        run: python -m demo check --no-llm
 
-      - name: Install backend deps
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Run tests
-        env:
-          DATABASE_URL: sqlite+aiosqlite:///./test.db
-        run: |
-          pytest -q
-
-  frontend-build:
+  frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ai-data-analyst/frontend
+        working-directory: frontend
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
-          cache: "npm"
-          cache-dependency-path: ai-data-analyst/frontend/package-lock.json
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
 
-      - name: Install frontend deps
-        run: npm ci
-
-      - name: Build
-        env:
-          NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
-        run: npm run build
-
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack
+        run: docker compose up --build --detach
+      - name: Wait for the API and the web app
+        run: |
+          curl --retry 40 --retry-delay 3 --retry-all-errors -fsS http://localhost:8000/health
+          curl --retry 10 --retry-delay 3 --retry-all-errors -fsS -o /dev/null http://localhost:3000
+      - name: Migrations match the models on PostgreSQL
+        run: docker compose exec -T backend alembic check
+      - name: Upload and query a file
+        run: |
+          set -o pipefail
+          id=$(curl -fsS -F file=@backend/demo/data/retail_orders.csv -F name=orders \
+            http://localhost:8000/api/v1/datasets/upload | jq -r .data.dataset_id)
+          for _ in $(seq 30); do
+            status=$(curl -fsS "http://localhost:8000/api/v1/datasets/$id" | jq -r .data.status)
+            [ "$status" = ready ] && break
+            sleep 2
+          done
+          curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"dataset_id\": \"$id\", \"message\": \"Total Sales by Region\"}" \
+            http://localhost:8000/api/v1/chat | tee /dev/stderr | grep -q 1,899,483.36
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color
