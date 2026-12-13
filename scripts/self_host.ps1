@@ -5,45 +5,23 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$BackendEnv = Join-Path $RepoRoot "ai-data-analyst\backend\.env"
-$BackendEnvExample = Join-Path $RepoRoot "ai-data-analyst\backend\.env.example"
-
-Push-Location $RepoRoot
+Push-Location (Resolve-Path (Join-Path $PSScriptRoot ".."))
 
 try {
-    if (-not (Test-Path $BackendEnv) -and (Test-Path $BackendEnvExample)) {
-        Copy-Item $BackendEnvExample $BackendEnv
-        Write-Host "Created $BackendEnv from .env.example — set LLM_MODEL and your API key."
+    if (-not (Test-Path "backend\.env")) {
+        Copy-Item "backend\.env.example" "backend\.env"
+        Write-Host "Created backend\.env. Add a model provider key there to enable the LLM planner."
     }
 
-    $files = @("docker-compose.yml")
-    if ($Celery) {
-        $files += "docker-compose.celery.yml"
-    }
-    if ($Minio) {
-        $files += "docker-compose.minio.yml"
-    }
+    $ComposeArgs = @("compose", "-f", "docker-compose.yml")
+    if ($Celery) { $ComposeArgs += @("-f", "docker-compose.celery.yml") }
+    if ($Minio) { $ComposeArgs += @("-f", "docker-compose.minio.yml") }
+    $ComposeArgs += @("up", "--build")
+    if ($Detach) { $ComposeArgs += "-d" }
 
-    $args = @("compose")
-    foreach ($f in $files) {
-        $args += @("-f", $f)
-    }
-    $args += @("up", "--build")
-    if ($Detach) {
-        $args += "-d"
-    }
-
-    Write-Host ""
-    Write-Host "Neural Analyst self-host"
-    Write-Host "  UI:  http://localhost:3000"
-    Write-Host "  API: http://localhost:8000/docs"
-    Write-Host "  BYOK setup: http://localhost:3000/setup-keys"
-    Write-Host "  Keys/compute: edit ai-data-analyst/backend/.env (runs on YOUR RAM/CPU)"
-    Write-Host ""
-
-    docker @args
+    Write-Host "App: http://localhost:3000"
+    Write-Host "API: http://localhost:8000/docs"
+    docker @ComposeArgs
 } finally {
     Pop-Location
 }
