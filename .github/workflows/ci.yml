@@ -48,3 +48,32 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up --build --detach
+      - name: Wait for the API and the web app
+        run: |
+          curl --retry 40 --retry-delay 3 --retry-all-errors -fsS http://localhost:8000/health
+          curl --retry 10 --retry-delay 3 --retry-all-errors -fsS -o /dev/null http://localhost:3000
+      - name: Migrations match the models on PostgreSQL
+        run: docker compose exec -T backend alembic check
+      - name: Upload and query a file
+        run: |
+          set -o pipefail
+          id=$(curl -fsS -F file=@backend/demo/data/retail_orders.csv -F name=orders \
+            http://localhost:8000/api/v1/datasets/upload | jq -r .data.dataset_id)
+          for _ in $(seq 30); do
+            status=$(curl -fsS "http://localhost:8000/api/v1/datasets/$id" | jq -r .data.status)
+            [ "$status" = ready ] && break
+            sleep 2
+          done
+          curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"dataset_id\": \"$id\", \"message\": \"Total Sales by Region\"}" \
+            http://localhost:8000/api/v1/chat | tee /dev/stderr | grep -q 1,899,483.36
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color

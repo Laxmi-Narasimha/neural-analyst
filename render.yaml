@@ -40,5 +40,5 @@ services:
 
 databases:
   - name: neural-analyst-db
-    databaseName: ai_data_analyst
+    databaseName: neural_analyst
     plan: free

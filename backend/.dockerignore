@@ -1,0 +1,9 @@
+# The image copies only the folders it needs; this keeps the build context small.
+*
+!app
+!migrations
+!alembic.ini
+!entrypoint.sh
+!pyproject.toml
+!requirements.txt
+**/__pycache__
