@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -47,13 +48,19 @@ class ArtifactRef:
     operator_params: Optional[dict[str, Any]] = None
 
 
-def _safe_json_dumps(obj: Any) -> str:
-    try:
-        import orjson
+def _finite(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    return value
 
-        return orjson.dumps(obj).decode("utf-8")
-    except Exception:
-        return json.dumps(obj, ensure_ascii=True, default=str)
+
+def _json_text(payload: Any) -> str:
+    """Serialize an artifact. NaN and infinity become null, because JSON has neither."""
+    return json.dumps(_finite(to_jsonable(payload)))
 
 
 class ArtifactStore:
@@ -155,7 +162,7 @@ class ArtifactStore:
         rel_key = self._rel_key_for(artifact_id, ".json")
         storage_path = self._write_bytes(
             rel_key=rel_key,
-            data=_safe_json_dumps(payload).encode("utf-8"),
+            data=_json_text(payload).encode("utf-8"),
             content_type="application/json",
         )
         preview = {"value": safe_value, "unit": unit, "details": safe_details}
@@ -251,7 +258,7 @@ class ArtifactStore:
                     "data": to_jsonable(df.to_dict(orient="records")),
                 }
                 tmp_data = tmp_data.with_suffix(".json")
-                tmp_data.write_text(_safe_json_dumps(payload), encoding="utf-8")
+                tmp_data.write_text(_json_text(payload), encoding="utf-8")
                 data_rel_key = self._rel_key_for(artifact_id, ".data.json")
                 data_storage_path = self._write_file(
                     rel_key=data_rel_key, local_path=tmp_data, content_type="application/json"
@@ -292,7 +299,7 @@ class ArtifactStore:
         manifest_rel_key = self._rel_key_for(artifact_id, ".json")
         manifest_path = self._write_bytes(
             rel_key=manifest_rel_key,
-            data=_safe_json_dumps(manifest).encode("utf-8"),
+            data=_json_text(manifest).encode("utf-8"),
             content_type="application/json",
         )
 
@@ -345,7 +352,7 @@ class ArtifactStore:
         rel_key = self._rel_key_for(artifact_id, ".json")
         storage_path = self._write_bytes(
             rel_key=rel_key,
-            data=_safe_json_dumps(payload).encode("utf-8"),
+            data=_json_text(payload).encode("utf-8"),
             content_type="application/json",
         )
         preview = {"spec": safe_spec}
@@ -448,7 +455,7 @@ class ArtifactStore:
         manifest_rel_key = self._rel_key_for(artifact_id, ".json")
         manifest_path = self._write_bytes(
             rel_key=manifest_rel_key,
-            data=_safe_json_dumps(manifest).encode("utf-8"),
+            data=_json_text(manifest).encode("utf-8"),
             content_type="application/json",
         )
 

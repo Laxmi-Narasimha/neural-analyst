@@ -48,7 +48,6 @@ textstat>=0.7.3,<1.0.0
 
 # Storage and background jobs
 filelock>=3.12.0,<5.0.0
-orjson>=3.9.0,<4.0.0
 boto3>=1.34.0,<2.0.0
 celery>=5.3.0,<6.0.0
 redis>=5.0.0,<6.0.0
