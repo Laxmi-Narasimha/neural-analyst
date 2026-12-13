@@ -6,4 +6,5 @@
 !entrypoint.sh
 !pyproject.toml
 !requirements.txt
+!constraints.txt
 **/__pycache__

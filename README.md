@@ -12,7 +12,7 @@ number into an answer, and every answer links to the table it came from.
 
 ## Quick start
 
-You need Python 3.11+ and Node 20.9+.
+You need Python 3.11 or 3.12 and Node 20.9 or newer.
 
 ```bash
 git clone https://github.com/Laxmi-Narasimha/neural-analyst.git

@@ -10,8 +10,7 @@ from enum import Enum
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
-from jose import jwt
-from jose.exceptions import ExpiredSignatureError, JWTError
+import jwt
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -201,9 +200,9 @@ class JWTService:
                 iat=datetime.fromtimestamp(payload["iat"], tz=timezone.utc),
                 jti=payload["jti"],
             )
-        except ExpiredSignatureError:
+        except jwt.ExpiredSignatureError:
             raise AuthenticationException("Token expired")
-        except JWTError as e:
+        except jwt.InvalidTokenError as e:
             raise AuthenticationException(f"Invalid token: {e}")
 
     def decode_refresh_token(self, token: str) -> dict[str, Any]:
@@ -213,9 +212,9 @@ class JWTService:
             if payload.get("type") != "refresh":
                 raise AuthenticationException("Invalid token type")
             return payload
-        except ExpiredSignatureError:
+        except jwt.ExpiredSignatureError:
             raise AuthenticationException("Refresh token expired")
-        except JWTError as e:
+        except jwt.InvalidTokenError as e:
             raise AuthenticationException(f"Invalid refresh token: {e}")
 
 
