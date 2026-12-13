@@ -1,74 +1,50 @@
-from __future__ import annotations
+"""Alembic environment. Migrations use the same database URL and async driver as the app."""
 
-import os
+import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, pool
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.core.config import settings
 from app.models.database import Base
 
-config = context.config
-
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
-
-target_metadata = Base.metadata
-
-
-def _sync_database_url(url: str) -> str:
-    # Alembic needs a sync driver URL. The app uses async drivers.
-    if url.startswith("postgresql+asyncpg://"):
-        return url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    if url.startswith("sqlite+aiosqlite://"):
-        return url.replace("sqlite+aiosqlite://", "sqlite://", 1)
-    return url
-
-
-def get_database_url() -> str:
-    env_url = os.getenv("DATABASE_URL") or os.getenv("DB_URL")
-    if env_url:
-        return _sync_database_url(env_url)
-
-    ini_url = config.get_main_option("sqlalchemy.url")
-    return _sync_database_url(ini_url)
+if context.config.config_file_name is not None:
+    fileConfig(context.config.config_file_name)
 
 
 def run_migrations_offline() -> None:
-    url = get_database_url()
+    """Print the SQL instead of running it (alembic upgrade --sql)."""
     context.configure(
-        url=url,
-        target_metadata=target_metadata,
+        url=settings.database.async_url,
+        target_metadata=Base.metadata,
         literal_binds=True,
         compare_type=True,
     )
-
     with context.begin_transaction():
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    configuration = config.get_section(config.config_ini_section) or {}
-    configuration["sqlalchemy.url"] = get_database_url()
-
-    connectable = engine_from_config(
-        configuration,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
+def _migrate(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=Base.metadata,
+        compare_type=True,
+        render_as_batch=connection.dialect.name == "sqlite",
     )
+    with context.begin_transaction():
+        context.run_migrations()
 
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            compare_type=True,
-        )
 
-        with context.begin_transaction():
-            context.run_migrations()
+async def run_migrations_online() -> None:
+    engine = create_async_engine(settings.database.async_url, poolclass=pool.NullPool)
+    async with engine.connect() as connection:
+        await connection.run_sync(_migrate)
+    await engine.dispose()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    run_migrations_online()
+    asyncio.run(run_migrations_online())

@@ -52,7 +52,7 @@ def _resolve_path(value: str) -> Path:
 def _platform_database() -> tuple[Optional[Path], Optional[str], Optional[int]]:
     """(sqlite file, host, port) of the platform's own database."""
     try:
-        url = make_url(str(settings.database.url))
+        url = make_url(str(settings.database.async_url))
     except Exception:
         return None, None, None
     if url.get_backend_name() == "sqlite":

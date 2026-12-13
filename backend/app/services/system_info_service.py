@@ -89,7 +89,7 @@ def build_system_info() -> dict[str, Any]:
         "api_keys_present": keys,
         "compute": {
             "runs_on": "your_machine",
-            "description": "All pandas/sklearn/AutoML runs in your container or local RAM — not on Neural Analyst cloud.",
+            "description": "Analysis and model training run on this server.",
             "duckdb_available": _duckdb_available(),
             "sklearn_available": _sklearn_available(),
             "max_upload_size_mb": settings.max_upload_size_mb,
@@ -107,7 +107,7 @@ def build_system_info() -> dict[str, Any]:
             "windows_script": "scripts/self_host.ps1",
             "unix_script": "scripts/self_host.sh",
             "env_file": "backend/.env",
-            "docs": "docs/API_KEYS.md",
+            "docs": "docs/configuration.md",
         },
         "platform": {
             "system": platform.system(),

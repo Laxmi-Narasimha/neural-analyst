@@ -1,9 +1,20 @@
 import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import AuthMode, Environment, SecurityConfig, Settings, settings
+from app.core.config import (
+    AuthMode,
+    DatabaseConfig,
+    Environment,
+    SecurityConfig,
+    Settings,
+    settings,
+)
 from app.core.logging import get_logger
 from app.main import validate_startup_security
 
@@ -49,6 +60,29 @@ def test_every_settings_group_reads_the_env_file(tmp_path, monkeypatch):
     assert settings.redis.host == "cache.internal"
     assert settings.object_store.s3_bucket == "reports"
     assert settings.celery.timezone == "Asia/Kolkata"
+
+
+def test_database_defaults_to_a_local_file(tmp_path, monkeypatch):
+    for name in ("DATABASE_URL", "DB_URL", "DB_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert DatabaseConfig().async_url == "sqlite+aiosqlite:///./neural_analyst.db"
+    monkeypatch.setenv("DB_HOST", "db.internal")
+    assert "@db.internal:5432/neural_analyst" in DatabaseConfig().async_url
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@cloud:5432/app")
+    assert DatabaseConfig().async_url == "postgresql+asyncpg://u:p@cloud:5432/app"
+
+
+def test_provider_keys_in_the_env_file_reach_the_process(tmp_path):
+    """LiteLLM looks for ANTHROPIC_API_KEY and friends in os.environ, not in our settings."""
+    (tmp_path / ".env").write_text("ANTHROPIC_API_KEY=from-file\nLLM_PLANNER=off\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "LLM_PLANNER")}
+    env["PYTHONPATH"] = str(Path(__file__).parents[1])
+    code = "import app.core.config, os; print(os.environ['ANTHROPIC_API_KEY'], os.environ['LLM_PLANNER'])"
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
+    assert out.stdout.split() == ["from-file", "off"], out.stderr
 
 
 def test_environment_overrides_the_env_file(tmp_path, monkeypatch):

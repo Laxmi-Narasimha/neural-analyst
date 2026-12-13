@@ -280,6 +280,22 @@ def test_single_user_mode_allows_local_databases_but_not_the_platform(multi_user
         assert_connection_allowed("sqlite", "", 0, str(multi_user / "platform.db"))
 
 
+def test_the_platform_is_protected_when_no_database_url_is_set(multi_user, monkeypatch):
+    """The default SQLite file and DB_HOST settings count as the platform's database too."""
+    from app.services.connection_policy import ConnectionNotAllowed, assert_connection_allowed
+
+    monkeypatch.setattr(settings, "auth_mode", AuthMode.LOCAL)
+    monkeypatch.chdir(multi_user)
+    monkeypatch.setattr(settings.database, "url", None)
+    monkeypatch.setattr(settings.database, "host", None)
+    with pytest.raises(ConnectionNotAllowed):
+        assert_connection_allowed("sqlite", "", 0, str(multi_user / "neural_analyst.db"))
+
+    monkeypatch.setattr(settings.database, "host", "127.0.0.1")
+    with pytest.raises(ConnectionNotAllowed):
+        assert_connection_allowed("postgresql", "localhost", settings.database.port, "postgres")
+
+
 def test_a_public_or_saas_server_refuses_to_start_without_sign_in(monkeypatch):
     from app.core.config import DeploymentMode, Environment
     from app.main import validate_startup_security

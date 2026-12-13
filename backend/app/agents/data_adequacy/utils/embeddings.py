@@ -10,7 +10,7 @@ from openai import OpenAI
 try:
     from pinecone import Pinecone
 except ImportError:
-    # Fallback/Mock if Pinecone v3 not installed, though it should be
+    # Optional dependency.
     Pinecone = None
 
 from ..config import config

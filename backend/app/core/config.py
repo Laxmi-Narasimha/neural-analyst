@@ -7,10 +7,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from dotenv import load_dotenv
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app import __version__
+
+# Model libraries read their own keys (ANTHROPIC_API_KEY, GEMINI_API_KEY, ...) from the process
+# environment, so `.env` has to be loaded there too. Variables already set keep their value.
+load_dotenv(".env")
 
 
 def _env(prefix: str = "") -> SettingsConfigDict:
@@ -70,8 +75,8 @@ class AuthMode(str, Enum):
 class DeploymentMode(str, Enum):
     """How the platform is deployed."""
 
-    SELF_HOST = "self_host"  # No SaaS limits; users bring keys + compute
-    SAAS = "saas"  # Hosted freemium + subscription enforcement
+    SELF_HOST = "self_host"  # No usage limits
+    SAAS = "saas"  # Subscription plans and limits, billed through Stripe
 
 
 class BillingConfig(BaseSettings):
@@ -108,17 +113,15 @@ class DatabaseConfig(BaseSettings):
 
     model_config = _env("DB_")
 
-    # Optional full URL (useful for cloud providers like Render/Neon)
-    # Examples:
-    # - DATABASE_URL=postgresql://user:pass@host:5432/dbname
-    # - DB_URL=postgresql://...
+    # Full URL, for example postgresql://user:pass@host:5432/dbname. Without it, DB_HOST and the
+    # fields below describe a PostgreSQL server; without either, a local SQLite file is used.
     url: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("DATABASE_URL", "DB_URL"),
-        description="Optional database URL override",
+        description="Database URL",
     )
 
-    host: str = Field(default="localhost", description="Database host")
+    host: Optional[str] = Field(default=None, description="PostgreSQL host")
     port: int = Field(default=5432, ge=1, le=65535, description="Database port")
     name: str = Field(default="neural_analyst", description="Database name")
     user: str = Field(default="postgres", description="Database user")
@@ -148,14 +151,11 @@ class DatabaseConfig(BaseSettings):
                 return self.url.replace("postgres://", "postgresql+asyncpg://", 1)
             return self.url
 
+        if not self.host:
+            return "sqlite+aiosqlite:///./neural_analyst.db"
+
         password = self.password.get_secret_value()
         return f"postgresql+asyncpg://{self.user}:{password}@{self.host}:{self.port}/{self.name}"
-
-    @property
-    def sync_url(self) -> str:
-        """Generate sync database URL."""
-        password = self.password.get_secret_value()
-        return f"postgresql://{self.user}:{password}@{self.host}:{self.port}/{self.name}"
 
 
 class RedisConfig(BaseSettings):
@@ -365,7 +365,7 @@ class PineconeConfig(BaseSettings):
         default=None, description="Pinecone API key (required only when VECTOR_STORE=pinecone)"
     )
     environment: str = Field(default="us-east-1", description="Pinecone environment")
-    index_name: str = Field(default="ai-data-analyst", description="Default index name")
+    index_name: str = Field(default="neural-analyst", description="Default index name")
 
     # Vector settings
     dimension: int = Field(default=3072, description="Vector dimension (matches embedding model)")
@@ -481,25 +481,25 @@ class Settings(BaseSettings):
     registration_invite_code: Optional[SecretStr] = Field(
         default=None,
         validation_alias="REGISTRATION_INVITE_CODE",
-        description="When set, public registration requires this private beta invite code.",
+        description="When set, registration requires this invite code.",
     )
 
     deployment_mode: DeploymentMode = Field(
         default=DeploymentMode.SELF_HOST,
         validation_alias=AliasChoices("DEPLOYMENT_MODE", "PLATFORM_MODE"),
-        description="self_host = unlimited local OSS; saas = freemium + subscription limits",
+        description="self_host = no usage limits; saas = subscription plans and limits",
     )
 
     # LLM provider-agnostic model setting
     llm_model: str = Field(
         default="gpt-4o-mini",
         validation_alias=AliasChoices("LLM_MODEL", "DEFAULT_LLM_MODEL"),
-        description="LLM model to use (e.g., gpt-4o, claude-sonnet-4-20250514, ollama/llama3)",
+        description="Any LiteLLM model name, e.g. gpt-4o-mini or ollama/llama3",
     )
     llm_planner_model: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("LLM_PLANNER_MODEL"),
-        description="Model for the question planner; defaults to LLM_MODEL. Read from .env as well as the environment.",
+        description="Model for the question planner; defaults to LLM_MODEL",
     )
 
     # Vector store

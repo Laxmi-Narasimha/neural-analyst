@@ -1,4 +1,4 @@
-"""Subscription plans, usage metering, and freemium enforcement."""
+"""Subscription plans, usage metering and plan limits."""
 
 from __future__ import annotations
 
@@ -218,7 +218,7 @@ class SubscriptionService:
             return {"allowed": True, "plan": plan}
 
         if plan == SubscriptionPlan.BETA.value and action == UsageAction.ML_TRAIN:
-            raise QuotaExceededError("Model training is not available in the private beta.")
+            raise QuotaExceededError("Model training is not included in this plan.")
 
         ops = operators or []
         uses_compute = (

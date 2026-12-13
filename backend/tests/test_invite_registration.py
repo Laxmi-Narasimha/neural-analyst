@@ -1,4 +1,4 @@
-"""Private beta signups require the configured invite code."""
+"""Registration can require an invite code."""
 
 from types import SimpleNamespace
 from uuid import UUID, uuid4

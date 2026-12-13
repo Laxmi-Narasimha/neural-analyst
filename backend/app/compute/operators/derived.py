@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from app.compute.operators.base import OperatorContext, OperatorResult
+from app.core import clock
 
 PERIOD_AGGREGATIONS = ("sum", "mean", "count")
 
@@ -197,12 +198,6 @@ class Periods:
     )
 
 
-def _today() -> date:
-    from datetime import datetime, timezone
-
-    return datetime.now(timezone.utc).date()
-
-
 def _iso(v: Any) -> date:
     return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
 
@@ -216,7 +211,7 @@ def resolve_periods(
     cs, ce, ps, pe = (
         _iso(p[k]) for k in ("current_start", "current_end", "previous_start", "previous_end")
     )
-    today = today or _today()
+    today = today or clock.today()
     aligned = False
     data_ends = None
     eff_ce, eff_pe = ce, pe

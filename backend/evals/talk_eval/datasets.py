@@ -116,7 +116,9 @@ def hr_people(seed: int = 3) -> pd.DataFrame:
     )
 
 
+# The data below ends here, so the questions about "last month" need a fixed current date.
 PNL_LAST_DAY = date(2026, 11, 20)
+EVAL_TODAY = date(2026, 11, 24)
 
 
 def store_pnl(seed: int = 5) -> pd.DataFrame:

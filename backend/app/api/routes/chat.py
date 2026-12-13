@@ -6,7 +6,7 @@ import asyncio
 import os
 import re
 from dataclasses import asdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
@@ -27,6 +27,7 @@ from app.api.schemas import (
 from app.compute.executor import ComputeExecutor
 from app.compute.plans import first_look_plan
 from app.compute.starter_questions import measure_plan, ranked_average_plan, starter_plans
+from app.core import clock
 from app.core.config import settings
 from app.core.logging import LogContext, get_logger
 from app.core.serialization import to_jsonable
@@ -822,7 +823,7 @@ class ChatService:
                         edit = parse_scope(
                             scope_message,
                             schema,
-                            today=datetime.now(timezone.utc).date(),
+                            today=clock.today(),
                             bindings=bindings,
                         )
                     except ScopeQuestion as error:
@@ -2026,7 +2027,7 @@ class ChatService:
                 "active_filters": (last or {}).get("filters") or [],
                 "detected_filters": list(edit.conditions),
                 "original_message": original_message,
-                "today": datetime.now(timezone.utc).date().isoformat(),
+                "today": clock.today().isoformat(),
                 "models": self._model_menu(schema),
             },
         )

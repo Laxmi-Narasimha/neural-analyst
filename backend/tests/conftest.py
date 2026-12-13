@@ -9,7 +9,7 @@ import tempfile
 os.environ.setdefault("LLM_PLANNER", "off")
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["LLM_MODEL"] = "ollama/offline-test-model"
-os.environ.pop("LLM_PLANNER_MODEL", None)
+os.environ["LLM_PLANNER_MODEL"] = ""
 os.environ["MODEL_REGISTRY_PATH"] = tempfile.mkdtemp(prefix="na-test-registry-")
 
 import httpx  # noqa: E402

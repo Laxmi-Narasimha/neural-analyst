@@ -18,11 +18,11 @@ import os
 import sys
 import time
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
 from evals.talk_eval.cases import build_cases
-from evals.talk_eval.datasets import DATASETS
+from evals.talk_eval.datasets import DATASETS, EVAL_TODAY
 from evals.talk_eval.harness import api_client, ask, upload_frame
 from evals.talk_eval.scoring import score
 
@@ -31,14 +31,17 @@ RESULTS = Path(__file__).parent / "results"
 
 async def run(models: list[str], only: list[str] | None, repeat: int) -> dict:
     os.environ["LLM_PLANNER"] = "on"
-    cases = [c for c in build_cases(date.today()) if not only or c.id in only]
+    cases = [c for c in build_cases(EVAL_TODAY) if not only or c.id in only]
     report: dict = {
         "started": datetime.now().isoformat(timespec="seconds"),
-        "today": date.today().isoformat(),
+        "today": EVAL_TODAY.isoformat(),
         "models": {},
         "cases": len(cases),
     }
+    from app.core import clock
     from app.services.llm_service import LLMService
+
+    clock.today = lambda: EVAL_TODAY
 
     async with api_client() as (client, headers):
         ids = {}

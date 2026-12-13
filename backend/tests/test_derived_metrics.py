@@ -164,9 +164,9 @@ def test_period_compare_mean_and_count():
 
 @pytest.fixture
 def today_nov_5(monkeypatch):
-    from app.compute.operators import derived
+    from app.core import clock
 
-    monkeypatch.setattr(derived, "_today", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(clock, "today", lambda: date(2026, 11, 5))
 
 
 def test_unfinished_current_period_is_compared_like_for_like(today_nov_5):

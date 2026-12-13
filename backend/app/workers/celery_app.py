@@ -8,7 +8,7 @@ from celery import Celery
 from app.core.config import settings
 
 celery_app = Celery(
-    "ai_data_analyst",
+    "neural_analyst",
     broker=settings.celery.broker_url,
     backend=settings.celery.result_backend,
 )

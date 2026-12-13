@@ -370,3 +370,16 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_users_created_at'), table_name='users')
     op.drop_table('users')
     # ### end Alembic commands ###
+    if op.get_bind().dialect.name == "postgresql":
+        # Enum types outlive the tables that used them.
+        for name in (
+            "adequacysessionstatus",
+            "analysisstatus",
+            "analysistype",
+            "artifacttype",
+            "datasetstatus",
+            "jobstatus",
+            "jobtype",
+            "modeltype",
+        ):
+            op.execute(f"DROP TYPE IF EXISTS {name}")

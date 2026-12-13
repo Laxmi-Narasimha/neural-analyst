@@ -193,7 +193,7 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
     names = ("npm.cmd", "npm") if sys.platform == "win32" else ("npm",)
     npm = next((found for name in names if (found := shutil.which(name))), None)
     if npm is None:
-        _say("npm was not found. Install Node.js 20.9+ (see docs/SETUP.md).")
+        _say("npm was not found. Install Node.js 20.9 or newer.")
         return 1
     if not (FRONTEND / "node_modules").exists():
         _say("Installing frontend packages (first run only)...")
@@ -203,14 +203,9 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
     asyncio.run(seed())
 
     api_url = f"http://localhost:{backend_port}/api/v1"
-    env = {
-        **os.environ,
-        **demo_env(),
-        "NEXT_PUBLIC_API_URL": api_url,
-        "NEXT_PUBLIC_PRIVATE_BETA": "true",
-    }
+    env = {**os.environ, **demo_env(), "NEXT_PUBLIC_API_URL": api_url}
     if not dev and _frontend_needs_build():
-        _say("Building the frontend for a fast, stable demo (about a minute, first run only)...")
+        _say("Building the frontend (first run only, about a minute)...")
         subprocess.run([npm, "run", "build"], cwd=FRONTEND, env=env, check=True)
         (FRONTEND / ".next" / "demo-api-url").write_text(api_url)
 
@@ -243,10 +238,10 @@ def serve(*, backend_port: int, frontend_port: int, dev: bool) -> int:
             return 1
         ok, why = _llm_status()
         _say("")
-        _say(f"Neural Analyst demo is running: {app_url}")
+        _say(f"Neural Analyst is running: {app_url}")
         _say(f"API docs: http://localhost:{backend_port}/docs")
         _say(f"Language model: {'on, ' + why if ok else 'OFF: ' + why}")
-        _say("Demo script: docs/DEMO.md. Press Ctrl+C to stop.")
+        _say("Questions to try: docs/demo.md. Press Ctrl+C to stop.")
         while all(p.poll() is None for p in procs):
             time.sleep(1)
         return 1

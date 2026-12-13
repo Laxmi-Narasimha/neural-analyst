@@ -77,9 +77,7 @@ def build_deterministic_eda_narrative_markdown(
         lines.append(f"- Rows scanned: `{scanned_rows}`")
     lines.append(f"- Confidence: **{confidence}**")
     lines.append("")
-    lines.append(
-        "> Evidence-first guarantee: any dataset-specific claim should be traceable to the artifacts below."
-    )
+    lines.append("> Every claim here can be traced to the tables listed below.")
     lines.append("")
 
     if takeaways:

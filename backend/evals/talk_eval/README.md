@@ -4,6 +4,7 @@ Measures how often a question typed the way users type it gets the **right numbe
 upload → profile → `/api/v1/chat` → rule planner or LLM planner → validated plan → operators.
 
 - `datasets.py`: four seeded datasets: retail orders, SaaS accounts, an HR export with abbreviated headers, and a daily P&L.
+  The data ends in November 2026, so the run fixes the current date to 2026-11-24.
 - `cases.py`: 53 questions with answers computed **independently in pandas**: filters, synonyms,
   relative dates, typos, Hinglish, rankings, comparisons, rates, counts, margins, shares, ratios,
   period-over-period (explicit, relative, year over year, in progress), drivers of change,
