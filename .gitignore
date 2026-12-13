@@ -23,6 +23,7 @@ coverage_html/
 node_modules/
 .next/
 next-env.d.ts
+/frontend/AGENTS.md
 
 # Local databases and logs
 *.db

@@ -1,0 +1,75 @@
+.page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88vh;
+  padding: 96px 24px 48px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 400px;
+}
+
+.card h1 {
+  margin-bottom: 8px;
+  font-size: 2.4rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.field input {
+  padding: 12px 14px;
+  border-color: #d6d3cd;
+}
+
+.hint {
+  color: #6b7280;
+  font-size: 0.8125rem;
+}
+
+.error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.875rem;
+}
+
+.submit {
+  padding: 12px;
+  border-radius: 8px;
+  background: #1a1a1a;
+  color: #fff;
+  font-weight: 600;
+}
+
+.submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.footer {
+  margin: 0;
+  color: #6b7280;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.footer a {
+  color: #1a1a1a;
+  text-decoration: underline;
+}
